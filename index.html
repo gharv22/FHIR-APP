@@ -73,6 +73,13 @@
     .history-group summary:focus-visible { outline: 3px solid #365344; outline-offset: 3px; }
     .history-group ul { padding-left: 1.2rem; margin: .4rem 0; }
     .history-group li { margin: .35rem 0; }
+    .share-panel { margin-top: 1.5rem; padding: 1rem; border: 1px solid #c6d1c1; border-radius: .75rem; background: #f8faf7; }
+    .share-panel label { display: block; margin: .8rem 0; }
+    .share-panel input[type="checkbox"] { width: 1.15rem; height: 1.15rem; vertical-align: middle; }
+    .share-panel textarea { width: 100%; font: inherit; overflow-wrap: anywhere; min-height: 5rem; }
+    .share-panel button { margin: .35rem 0; }
+    #share-qr { display: inline-block; padding: 20px; background: white; max-width: 100%; }
+    #share-qr img, #share-qr canvas { max-width: 100%; height: auto; }
     [hidden] { display: none !important; }
     @media (max-width: 360px) { .result { grid-template-columns: 1fr; gap: .25rem; } .result dd { text-align: left; } }
   </style>
@@ -171,7 +178,35 @@
         <p id="summary-status" role="status">Loading health information…</p>
         <div id="summary-preview"></div>
         <button class="summary-action" type="button" id="export-summary" disabled>Save FHIR summary (JSON)</button>
-        <p class="med-note">This is a local download, not an upload. The document is an IPS-inspired FHIR R4 prototype, not a validated IPS. SMART Health Link hosting will be added separately.</p>
+        <p class="med-note">This is a local download, not an upload. The document is an IPS-inspired FHIR R4 prototype, not a validated IPS.</p>
+        <section class="share-panel" aria-labelledby="share-heading">
+          <h3 id="share-heading">Share a health summary · demonstration</h3>
+          <p>Practice sharing with a separate fictional patient. Your signed-in patient's record is never sent to the public demo server by this feature.</p>
+          <button type="button" class="summary-action" id="share-review">Review fictional sharing example</button>
+          <div id="share-review-panel" hidden>
+            <h4>Information to be shared</h4>
+            <ul>
+              <li>Demo Patient · born Jan 1, 1960</li>
+              <li>Example condition: hypertension (active)</li>
+              <li>Example prescription: amlodipine 5 mg (active order)</li>
+              <li>Example blood pressure: 130/80 mmHg</li>
+              <li>Allergy and vaccination information unavailable</li>
+            </ul>
+            <p class="med-note">The encrypted fictional document will be uploaded to api.vaxx.link, the public teaching service used in the course. Anyone with the resulting link can access the document. Expiration and revocation are not verified; do not use this service for real patient data.</p>
+            <label><input type="checkbox" id="share-consent"> I understand and agree to upload only the fictional example.</label>
+            <button type="button" class="summary-action" id="share-create" disabled>Create demo health link</button>
+          </div>
+          <p id="share-status" role="status" aria-live="polite"></p>
+          <div id="share-output" hidden>
+            <label for="share-link">Shareable demo link</label>
+            <textarea id="share-link" readonly></textarea>
+            <button type="button" class="summary-action" id="share-copy">Copy link</button>
+            <p><a id="share-open" target="_blank" rel="noopener noreferrer">Open in demo viewer</a></p>
+            <div id="share-qr" aria-label="QR code for fictional health summary"></div>
+            <p class="med-note">Scan with a phone camera. Clearing this screen does not revoke the link.</p>
+            <button type="button" class="summary-action" id="share-clear">Clear link from screen</button>
+          </div>
+        </section>
       </section>
       <p class="signout"><a href="./" id="sign-out">Sign out</a></p>
     </section>
@@ -747,6 +782,114 @@
       } catch (_) {
         document.getElementById("summary-status").textContent = "Could not prepare the summary. No information was uploaded.";
       }
+    });
+
+
+    // Builds an entirely fictional example, independent of all signed-in patient data.
+    // Only this fixed example is allowed to leave the browser through the demo sharing function.
+    function fictionalShareData() {
+      const subject = {reference:"Patient/demo-patient"};
+      const concept = (system,code,display) => ({coding:[{system,code,display}],text:display});
+      return {
+        patient:{resourceType:"Patient",id:"demo-patient",name:[{given:["Demo"],family:"Patient"}],birthDate:"1960-01-01"},
+        Condition:[{resourceType:"Condition",id:"demo-condition",subject,clinicalStatus:concept("http://terminology.hl7.org/CodeSystem/condition-clinical","active","Active"),verificationStatus:concept("http://terminology.hl7.org/CodeSystem/condition-ver-status","confirmed","Confirmed"),code:concept("http://snomed.info/sct","38341003","Hypertension")}],
+        AllergyIntolerance:[],
+        MedicationRequest:[{resourceType:"MedicationRequest",id:"demo-medication",subject,status:"active",intent:"order",medicationCodeableConcept:concept("http://www.nlm.nih.gov/research/umls/rxnorm","197361","Amlodipine 5 mg oral tablet")}],
+        Immunization:[],
+        Observation:[{resourceType:"Observation",id:"demo-bp",subject,status:"final",code:concept("http://loinc.org","85354-9","Blood pressure panel"),component:[
+          {code:concept("http://loinc.org","8480-6","Systolic blood pressure"),valueQuantity:{value:130,unit:"mmHg",system:"http://unitsofmeasure.org",code:"mm[Hg]"}},
+          {code:concept("http://loinc.org","8462-4","Diastolic blood pressure"),valueQuantity:{value:80,unit:"mmHg",system:"http://unitsofmeasure.org",code:"mm[Hg]"}}
+        ]}]
+      };
+    }
+
+    // Encodes bytes as base64url without padding for the compact JWE and SHLink payload.
+    function shareBase64(bytes) {
+      return btoa(Array.from(bytes,b => String.fromCharCode(b)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
+    }
+
+    // Encrypts a document with browser Web Crypto: direct AES-256-GCM compact JWE.
+    // The protected header is authenticated, and every encryption gets a fresh key and IV.
+    async function encryptDemoBundle(bundle) {
+      const utf8 = new TextEncoder();
+      const key = crypto.getRandomValues(new Uint8Array(32));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const header = shareBase64(utf8.encode(JSON.stringify({alg:"dir",enc:"A256GCM",cty:"application/fhir+json"})));
+      const imported = await crypto.subtle.importKey("raw",key,{name:"AES-GCM"},false,["encrypt","decrypt"]);
+      const plain = utf8.encode(JSON.stringify(bundle));
+      const result = new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:utf8.encode(header),tagLength:128},imported,plain));
+      // Round-trip test verifies locally that the generated ciphertext decrypts to the same JSON.
+      const decoded = await crypto.subtle.decrypt({name:"AES-GCM",iv,additionalData:utf8.encode(header),tagLength:128},imported,result);
+      if (new TextDecoder().decode(decoded) !== new TextDecoder().decode(plain)) throw new Error("Encryption verification failed");
+      return {key:shareBase64(key),token:[header,"",shareBase64(iv),shareBase64(result.slice(0,-16)),shareBase64(result.slice(-16))].join(".")};
+    }
+
+    // Uses the instructor's public teaching API; receives a management token only in memory.
+    // Never accepts a patient record or arbitrary document from the caller.
+    async function createDemoHealthLink() {
+      const status = document.getElementById("share-status");
+      const button = document.getElementById("share-create");
+      const consent = document.getElementById("share-consent");
+      if (!consent.checked || button.disabled) return;
+      button.disabled = true;
+      consent.disabled = true;
+      document.getElementById("share-output").hidden = true;
+      document.getElementById("share-link").value = "";
+      document.getElementById("share-qr").replaceChildren();
+      try {
+        status.textContent = "Preparing and encrypting the fictional document…";
+        const bundle = ipsBundle(fictionalShareData());
+        if (!checkSummaryBundle(bundle)) throw new Error("Document structure check failed");
+        const encrypted = await encryptDemoBundle(bundle);
+        status.textContent = "Uploading encrypted fictional example…";
+        const origin = "https://api.vaxx.link";
+        const created = await fetch(origin + "/api/shl",{method:"POST",headers:{"content-type":"application/json"},body:"{}",credentials:"omit",referrerPolicy:"no-referrer"});
+        if (!created.ok) throw new Error("Demo hosting unavailable");
+        const shl = await created.json();
+        if (typeof shl.id !== "string" || !shl.id || typeof shl.managementToken !== "string" || !shl.managementToken) throw new Error("Invalid hosting response");
+        const url = origin + "/api/shl/" + encodeURIComponent(shl.id);
+        const uploaded = await fetch(url + "/file",{method:"POST",headers:{"content-type":"application/fhir+json",authorization:"Bearer " + shl.managementToken},body:encrypted.token,credentials:"omit",referrerPolicy:"no-referrer"});
+        if (!uploaded.ok) throw new Error("Demo upload failed");
+        const payload = {url,key:encrypted.key,label:"Fictional educational health summary"};
+        const rawLink = "shlink:/" + shareBase64(new TextEncoder().encode(JSON.stringify(payload)));
+        const viewer = "https://viewer.tcpdev.org/shlink.html#" + rawLink;
+        document.getElementById("share-link").value = viewer;
+        document.getElementById("share-open").href = viewer;
+        document.getElementById("share-output").hidden = false;
+        // QR code is generated locally by the pinned classroom library; no QR web service.
+        try {
+          const script = document.createElement("script");
+          script.src = "https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js";
+          script.referrerPolicy = "no-referrer";
+          if (!window.QRCode) await new Promise((resolve,reject) => {script.onload=resolve;script.onerror=reject;document.head.append(script);});
+          new QRCode(document.getElementById("share-qr"),{text:viewer,width:280,height:280,correctLevel:QRCode.CorrectLevel.L});
+          status.textContent = "Demo link ready. Scan the QR code or copy the link.";
+        } catch (_) {
+          status.textContent = "Demo link ready. QR generation failed; copy or open the link instead.";
+        }
+      } catch (_) {
+        status.textContent = "Could not complete demo sharing. The public service may be unavailable. No signed-in patient data was uploaded.";
+      } finally {
+        consent.checked = false;
+        consent.disabled = false;
+        button.disabled = true;
+      }
+    }
+
+    // Wires explicit review, consent, link copying and local clearing controls.
+    document.getElementById("share-review").addEventListener("click",() => {document.getElementById("share-review-panel").hidden=false;});
+    document.getElementById("share-consent").addEventListener("change",event => {document.getElementById("share-create").disabled=!event.target.checked;});
+    document.getElementById("share-create").addEventListener("click",createDemoHealthLink);
+    document.getElementById("share-copy").addEventListener("click",async () => {
+      try {await navigator.clipboard.writeText(document.getElementById("share-link").value);document.getElementById("share-status").textContent="Demo link copied.";}
+      catch (_) {document.getElementById("share-link").select();document.getElementById("share-status").textContent="Select and copy the link manually.";}
+    });
+    document.getElementById("share-clear").addEventListener("click",() => {
+      document.getElementById("share-link").value="";
+      document.getElementById("share-open").removeAttribute("href");
+      document.getElementById("share-qr").replaceChildren();
+      document.getElementById("share-output").hidden=true;
+      document.getElementById("share-status").textContent="Link cleared from this screen. The hosted demo link has not been revoked.";
     });
 
     // Searches only Observation for the authorized patient ID and nine LOINC codes, including recorded BMI (39156-5).
