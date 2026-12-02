@@ -63,6 +63,16 @@
     button:disabled { opacity: .65; cursor: not-allowed; }
     .summary-list { padding-left: 1.25rem; overflow-wrap: anywhere; }
     .summary-list li { margin: .45rem 0; }
+    .history-groups { display: grid; gap: .75rem; margin: 1rem 0; }
+    .history-group { border: 1px solid #c6d1c1; border-radius: .65rem; padding: .9rem 1rem; background: #f8faf7; overflow-wrap: anywhere; }
+    .history-group h4 { margin: 0 0 .35rem; font-size: 1rem; }
+    .history-group p { margin: .2rem 0; }
+    .history-group .latest-reading { font-size: 1.2rem; font-weight: 650; }
+    .history-group details { margin-top: .6rem; }
+    .history-group summary { cursor: pointer; font-weight: 600; color: #365344; padding: .25rem 0; }
+    .history-group summary:focus-visible { outline: 3px solid #365344; outline-offset: 3px; }
+    .history-group ul { padding-left: 1.2rem; margin: .4rem 0; }
+    .history-group li { margin: .35rem 0; }
     [hidden] { display: none !important; }
     @media (max-width: 360px) { .result { grid-template-columns: 1fr; gap: .25rem; } .result dd { text-align: left; } }
   </style>
@@ -128,6 +138,7 @@
         <h3 class="subheading">Vitals and measurements</h3>
         <dl class="vitals">
           <div class="vital"><dt>Height</dt><dd><span class="measurement"><span class="measurement-value missing" id="height-value">Not recorded</span><span class="measurement-unit" id="height-unit"></span></span><span class="date" id="height-date"></span></dd></div>
+          <div class="vital"><dt>Weight</dt><dd><span class="measurement"><span class="measurement-value missing" id="weight-value">Not recorded</span><span class="measurement-unit" id="weight-unit"></span></span><span class="date" id="weight-date"></span></dd></div>
           <div class="vital"><dt>Body mass index (BMI)</dt><dd><span class="measurement"><span class="measurement-value missing" id="bmi-value">Not recorded</span><span class="measurement-unit" id="bmi-unit"></span></span><span class="date" id="bmi-date"></span></dd></div>
           <div class="vital"><dt>Blood pressure</dt><dd><span class="measurement"><span class="measurement-value missing" id="bp-value">Not recorded</span><span class="measurement-unit" id="bp-unit"></span></span><span class="date" id="bp-date"></span></dd></div>
         </dl>
@@ -141,12 +152,12 @@
       <section class="card" aria-labelledby="conditions-heading">
         <h2 id="conditions-heading">Medical conditions</h2>
         <p id="conditions-status" role="status">Loading conditions…</p>
-        <ul id="conditions-list" class="summary-list"></ul>
+        <div id="conditions-list"></div>
       </section>
       <section class="card" aria-labelledby="immunizations-heading">
         <h2 id="immunizations-heading">Immunizations</h2>
         <p id="immunizations-status" role="status">Loading immunizations…</p>
-        <ul id="immunizations-list" class="summary-list"></ul>
+        <div id="immunizations-list"></div>
       </section>
       <section class="card">
         <h2>Preparing for an appointment?</h2>
@@ -493,11 +504,7 @@
         summaryData[type] = records.filter(r => r?.resourceType === type && r.status !== "entered-in-error" && conceptCode(r.verificationStatus) !== "entered-in-error");
         const list = document.getElementById(prefix + "-list");
         list.replaceChildren();
-        summaryData[type].forEach(r => {
-          const li = document.createElement("li");
-          li.textContent = summaryLine(type, r);
-          list.append(li);
-        });
+        renderGroupedRecords(list, type, summaryData[type]);
         status.textContent = summaryData[type].length ? "" : "No records found. This does not confirm absence.";
         status.hidden = summaryData[type].length > 0;
       } catch (_) {
@@ -509,12 +516,128 @@
     function summaryLine(type, r) {
       const label = conceptLabel(r.code) || "Not recorded";
       if (type === "Condition") return label + " · Clinical status: " + readableLabel(conceptLabel(r.clinicalStatus)) + " · Verification: " + readableLabel(conceptLabel(r.verificationStatus));
-      if (type === "Immunization") return (conceptLabel(r.vaccineCode) || "Vaccine not recorded") + " · " + readableLabel(r.status) + " · " + (r.occurrenceDateTime || r.occurrenceString || "Date not recorded");
+      if (type === "Immunization") return (conceptLabel(r.vaccineCode) || "Vaccine not recorded") + " · " + readableLabel(r.status) + " · " + (displayClinicalDate(r.occurrenceDateTime || r.occurrenceString));
       if (type === "MedicationRequest") return medicationName(r) + " · " + readableLabel(r.status) + " · " + medicationDirections(r);
       if (type === "AllergyIntolerance") return label + " · " + readableLabel(conceptLabel(r.clinicalStatus)) + " · Verification: " + readableLabel(conceptLabel(r.verificationStatus)) + " · Reactions: " + ((r.reaction || []).flatMap(x => (x.manifestation || []).map(conceptLabel)).filter(Boolean).join("; ") || "Not recorded") + " · Criticality: " + readableLabel(r.criticality);
+      return observationReading(r) + " · " + displayClinicalDate(resultDate(r));
+    }
+
+
+    // Displays the recorded calendar date without changing the original FHIR timestamp.
+    // Partial dates and free-text dates remain as supplied rather than inventing precision.
+    function displayClinicalDate(value) {
+      if (!value) return "Date not recorded";
+      const match = /^(\d{4}-\d{2}-\d{2})(?:T.*)?$/.exec(value);
+      return match ? formatBirthDate(match[1]) : value;
+    }
+
+    // Groups vaccine products into clearly identified families; preserves the specific product in history.
+    // Td and Tdap remain separate because they are not interchangeable vaccine names.
+    function vaccineFamily(record) {
+      const label = conceptLabel(record.vaccineCode) || "Vaccine not recorded";
+      const cvx = (record.vaccineCode?.coding || []).find(c => c.system === "http://hl7.org/fhir/sid/cvx")?.code;
+      if (cvx === "115" || /\btdap\b|tetanus.*diphtheria.*acellular pertussis/i.test(label)) return "Tdap";
+      if (["09","113","138","139"].includes(cvx) || /\btd\b/i.test(label)) return "Td (tetanus and diphtheria)";
+      if (/influenza|\bflu\b/i.test(label)) return "Influenza (flu)";
+      if (/covid|sars.cov.2/i.test(label)) return "COVID-19";
+      if (/pneumococcal/i.test(label)) return "Pneumococcal";
+      if (/zoster|shingles/i.test(label)) return "Shingles";
+      if (/hepatitis b/i.test(label)) return "Hepatitis B";
+      if (/hepatitis a/i.test(label)) return "Hepatitis A";
+      if (/respiratory syncytial|\brsv\b/i.test(label)) return "RSV";
+      return label;
+    }
+
+    // Identifies supported observation families using LOINC codes rather than display names.
+    function observationFamily(r) {
+      for (const [codes,label] of [
+        [["8302-2"],"Height"], [["29463-7"],"Weight"], [["39156-5"],"Body mass index (BMI)"],
+        [["85354-9","55284-4"],"Blood pressure"], [["8480-6"],"Systolic blood pressure"],
+        [["8462-4"],"Diastolic blood pressure"], [["2085-9"],"HDL cholesterol"], [["13457-7"],"LDL cholesterol"]
+      ]) if (codes.some(code => hasCode(r,code))) return label;
+      return conceptLabel(r.code) || "Other measurement";
+    }
+
+    // Rounds display quantities only and pairs BP components within the same panel.
+    function observationReading(r) {
+      const name = observationFamily(r);
+      if (name === "Blood pressure") {
+        const bp = bloodPressure([r]);
+        if (bp.value !== "Not recorded") return bp.value + " " + bp.unit;
+      }
+      const format = (q, decimals) => {
+        if (!q) return "Not recorded";
+        const display = quantityText(q, decimals);
+        return [display.value, pressureUnit(q) === "mmHg" ? "mmHg" : display.unit].filter(Boolean).join(" ");
+      };
       const q = quantity(r);
-      const components = (r.component || []).map(c => (conceptLabel(c.code) || "Component") + ": " + (quantity(c) ? quantity(c).value + " " + quantity(c).unit : "Not recorded"));
-      return label + " · " + (q ? q.value + " " + q.unit : components.join("; ") || r.valueString || "Value not recorded") + " · " + (resultDate(r) || "Date not recorded");
+      if (q) return format(q, ["Height","Weight","Body mass index (BMI)"].includes(name) ? 1 : 0);
+      const components = (r.component || []).map(c => (conceptLabel(c.code) || "Component") + ": " + format(quantity(c), 0));
+      return components.join("; ") || r.valueString || "Value not recorded";
+    }
+
+    // Reads a sortable source date without assuming missing dates are recent.
+    function historyDate(type,r) {
+      return type === "Immunization" ? r.occurrenceDateTime : type === "Observation" ? resultDate(r) : r.authoredOn || r.recordedDate;
+    }
+
+    // Builds grouped, latest-first cards and expandable histories using safe text nodes.
+    // Every returned record stays available; grouping never edits the exported FHIR resources.
+    function renderGroupedRecords(target,type,rows) {
+      const wrap = document.createElement("div");
+      wrap.className = "history-groups";
+      const groups = new Map();
+      for (const r of rows) {
+        let key;
+        if (type === "Immunization") key = vaccineFamily(r);
+        else if (type === "Observation") key = observationFamily(r);
+        else if (type === "Condition") key = ["active","recurrence","relapse"].includes(conceptCode(r.clinicalStatus)) ? "Active conditions" : "Other condition records";
+        else if (type === "MedicationRequest") key = r.status === "active" && ["order","original-order","reflex-order","filler-order","instance-order"].includes(r.intent) ? "Active prescriptions" : "Other prescription records";
+        else key = "Recorded allergies";
+        if (!groups.has(key)) groups.set(key,[]);
+        groups.get(key).push(r);
+      }
+      const priority = ["Active conditions","Active prescriptions","Height","Weight","Body mass index (BMI)","Blood pressure","Systolic blood pressure","Diastolic blood pressure","HDL cholesterol","LDL cholesterol"];
+      const rank = k => priority.includes(k) ? priority.indexOf(k) : 100;
+      for (const [key,records] of [...groups].sort((a,b) => rank(a[0])-rank(b[0]) || a[0].localeCompare(b[0]))) {
+        records.sort((a,b) => (Date.parse(historyDate(type,b)) || -Infinity) - (Date.parse(historyDate(type,a)) || -Infinity));
+        const card = document.createElement("section");
+        card.className = "history-group";
+        const heading = document.createElement("h4");
+        heading.textContent = key;
+        card.append(heading);
+        if (type === "Observation" || type === "Immunization") {
+          const latest = records[0];
+          const p = document.createElement("p");
+          p.className = "latest-reading";
+          p.textContent = type === "Observation" ? observationReading(latest) : displayClinicalDate(latest.occurrenceDateTime || latest.occurrenceString);
+          const date = document.createElement("p");
+          date.className = "date";
+          date.textContent = type === "Observation" ? "Latest recorded result · " + displayClinicalDate(resultDate(latest)) + " · " + readableLabel(latest.status) : "Latest record · " + readableLabel(latest.status);
+          card.append(p,date);
+          const history = document.createElement("details");
+          const label = document.createElement("summary");
+          label.textContent = "View all records (" + records.length + ")";
+          const list = document.createElement("ul");
+          for (const record of records) {
+            const li = document.createElement("li");
+            li.textContent = type === "Observation" ? summaryLine(type,record) + " · " + readableLabel(record.status) : summaryLine(type,record);
+            list.append(li);
+          }
+          history.append(label,list);
+          card.append(history);
+        } else {
+          const list = document.createElement("ul");
+          for (const record of records) {
+            const li = document.createElement("li");
+            li.textContent = summaryLine(type,record);
+            list.append(li);
+          }
+          card.append(list);
+        }
+        wrap.append(card);
+      }
+      target.append(wrap);
     }
 
     const summarySections = [
@@ -522,7 +645,7 @@
       ["AllergyIntolerance","Allergies","48765-2"],
       ["MedicationRequest","Medication prescriptions","10160-0"],
       ["Immunization","Immunizations","11369-6"],
-      ["Observation","Selected clinical results (including history)","30954-2"]
+      ["Observation","Vitals and laboratory history","30954-2"]
     ];
 
     // Changes views without navigating away or restarting SMART authentication.
@@ -546,17 +669,19 @@
       preview.replaceChildren();
       if (!summaryData.patient) return;
       const identity = document.createElement("p");
-      identity.textContent = formatName(summaryData.patient) + " · " + (summaryData.patient.gender || "Gender not recorded") + " · " + formatBirthDate(summaryData.patient.birthDate);
+      identity.textContent = formatName(summaryData.patient) + " · " + readableLabel(summaryData.patient.gender) + " · " + formatBirthDate(summaryData.patient.birthDate) + " · " + formatAge(summaryData.patient.birthDate);
       preview.append(identity);
       for (const [type,title] of summarySections) {
         const heading = document.createElement("h3");
         heading.textContent = title;
         preview.append(heading);
-        const list = document.createElement("ul");
-        list.className = "summary-list";
+        const list = document.createElement("div");
         const rows = summaryData[type];
-        const lines = rows === null ? ["Unavailable or still loading."] : rows.length ? rows.map(r => summaryLine(type,r)) : ["No records found; absence not confirmed."];
-        lines.forEach(line => { const li = document.createElement("li"); li.textContent = line; list.append(li); });
+        if (rows === null || !rows.length) {
+          const p = document.createElement("p");
+          p.textContent = rows === null ? "Unavailable or still loading." : "No records found; absence not confirmed.";
+          list.append(p);
+        } else renderGroupedRecords(list, type, rows);
         preview.append(list);
       }
       const ready = summarySections.every(([type]) => Array.isArray(summaryData[type]));
@@ -624,11 +749,11 @@
       }
     });
 
-    // Searches only Observation for the authorized patient ID and eight LOINC codes, including recorded BMI (39156-5).
+    // Searches only Observation for the authorized patient ID and nine LOINC codes, including recorded BMI (39156-5).
     // The client follows Bundle pages and returns the matching resources.
     async function fetchObservations(client) {
       if (!client.patient.id) throw new Error("No patient context");
-      const codes = ["8302-2", "85354-9", "55284-4", "8480-6", "8462-4", "2085-9", "13457-7", "39156-5"];
+      const codes = ["8302-2", "85354-9", "55284-4", "8480-6", "8462-4", "2085-9", "13457-7", "39156-5", "29463-7"];
       const query = new URLSearchParams({
         patient: client.patient.id,
         code: codes.map(code => "http://loinc.org|" + code).join(",")
@@ -727,13 +852,13 @@
         : "";
     }
 
-    // Displays five rows, or a clear empty message when no matching codes exist.
+    // Displays six rows, or a clear empty message when no matching codes exist.
     function showResults(resources) {
-      const matching = resources.filter(r => ["8302-2","85354-9","55284-4","8480-6","8462-4","2085-9","13457-7","39156-5"].some(code => hasCode(r, code)));
+      const matching = resources.filter(r => ["8302-2","85354-9","55284-4","8480-6","8462-4","2085-9","13457-7","39156-5","29463-7"].some(code => hasCode(r, code)));
       const status = document.getElementById("results-status");
       status.textContent = matching.length ? "" : "The sandbox patient has no matching observations.";
       status.hidden = matching.length > 0;
-      for (const [id, code, decimals] of [["height","8302-2",1],["bmi","39156-5",1],["hdl","2085-9",0],["ldl","13457-7",0]]) {
+      for (const [id, code, decimals] of [["height","8302-2",1],["weight","29463-7",1],["bmi","39156-5",1],["hdl","2085-9",0],["ldl","13457-7",0]]) {
         const observation = latest(matching, code);
         const display = quantityText(quantity(observation), decimals);
         showResult(id, display.value, resultDate(observation), display.unit);
