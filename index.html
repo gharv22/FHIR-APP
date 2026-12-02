@@ -56,6 +56,13 @@
     .med-history summary:focus-visible { outline: 3px solid #365344; outline-offset: 4px; }
     .subheading { margin: 1rem 0 .75rem; font-size: 1.1rem; }
     .signout { text-align: right; }
+    .view-nav { display: flex; gap: .75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+    .view-nav button, .summary-action { font: inherit; font-weight: 600; color: #343c42; background: #e8eee5; border: 1px solid #365344; border-radius: .5rem; padding: .65rem 1rem; cursor: pointer; }
+    .view-nav button[aria-pressed="true"] { background: #343c42; color: white; }
+    button:focus-visible { outline: 3px solid #365344; outline-offset: 3px; }
+    button:disabled { opacity: .65; cursor: not-allowed; }
+    .summary-list { padding-left: 1.25rem; overflow-wrap: anywhere; }
+    .summary-list li { margin: .45rem 0; }
     [hidden] { display: none !important; }
     @media (max-width: 360px) { .result { grid-template-columns: 1fr; gap: .25rem; } .result dd { text-align: left; } }
   </style>
@@ -78,6 +85,11 @@
     </section>
 
     <section id="record" hidden aria-label="Patient record">
+      <nav class="view-nav" aria-label="Health record views">
+        <button id="dashboard-tab" aria-pressed="true" type="button">Dashboard</button>
+        <button id="summary-tab" aria-pressed="false" type="button">Health summary</button>
+      </nav>
+      <div id="dashboard-view">
       <section class="card" aria-labelledby="identity-heading">
       <h2 id="identity-heading">Patient information</h2>
       <dl class="identity">
@@ -126,6 +138,30 @@
         </dl>
         </div>
       </section>
+      <section class="card" aria-labelledby="conditions-heading">
+        <h2 id="conditions-heading">Medical conditions</h2>
+        <p id="conditions-status" role="status">Loading conditions…</p>
+        <ul id="conditions-list" class="summary-list"></ul>
+      </section>
+      <section class="card" aria-labelledby="immunizations-heading">
+        <h2 id="immunizations-heading">Immunizations</h2>
+        <p id="immunizations-status" role="status">Loading immunizations…</p>
+        <ul id="immunizations-list" class="summary-list"></ul>
+      </section>
+      <section class="card">
+        <h2>Preparing for an appointment?</h2>
+        <p>Review your health information in one place before your next visit.</p>
+        <button type="button" class="summary-action" id="review-summary">Review my health summary</button>
+      </section>
+      </div>
+      <section id="summary-view" hidden class="card" aria-labelledby="summary-heading">
+        <h2 id="summary-heading" tabindex="-1">My health summary</h2>
+        <p class="med-note">Educational prototype · Review the information before sharing. Prescription records do not confirm current medication use.</p>
+        <p id="summary-status" role="status">Loading health information…</p>
+        <div id="summary-preview"></div>
+        <button class="summary-action" type="button" id="export-summary" disabled>Save FHIR summary (JSON)</button>
+        <p class="med-note">This is a local download, not an upload. The document is an IPS-inspired FHIR R4 prototype, not a validated IPS. SMART Health Link hosting will be added separately.</p>
+      </section>
       <p class="signout"><a href="./" id="sign-out">Sign out</a></p>
     </section>
 
@@ -134,6 +170,7 @@
   </main>
   <script>
     var params = new URLSearchParams(location.search);
+    const summaryData = { patient: null, Condition: null, AllergyIntolerance: null, MedicationRequest: null, Immunization: null, Observation: null };
     var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
 
     // ready() finishes the redirect: it trades the code for a token and
@@ -155,6 +192,7 @@
     });
 
     function showPatient(patient) {
+      summaryData.patient = patient;
       document.querySelector("h1").textContent = formatName(patient);
       document.getElementById("loading").hidden = true;
       document.getElementById("signed-out").hidden = true;
@@ -224,7 +262,8 @@
         return;
       }
       // Start independent reads so one failed request cannot hide another section.
-      await Promise.all([loadAllergies(client), loadMedications(client), loadObservations(client)]);
+      await Promise.all([loadAllergies(client), loadMedications(client), loadObservations(client), loadExtra(client, "Condition", "conditions"), loadExtra(client, "Immunization", "immunizations")]);
+      renderSummary();
     }
 
     // Requests observation results and displays their existing loading/error states.
@@ -232,6 +271,7 @@
       try {
         const observations = await fetchObservations(client);
         showResults(observations);
+        summaryData.Observation = observations.filter(r => !["entered-in-error","cancelled"].includes(r.status));
       } catch (_) {
         document.getElementById("results-status").hidden = true;
         const error = document.getElementById("results-error");
@@ -249,7 +289,8 @@
         const query = new URLSearchParams({ patient: client.patient.id });
         const resources = await client.request("AllergyIntolerance?" + query.toString(), { flat: true, pageLimit: 0 });
         if (!Array.isArray(resources)) throw new Error("Unexpected allergy response");
-        showAllergies(resources.filter(r => r && r.resourceType === "AllergyIntolerance"));
+        summaryData.AllergyIntolerance = resources.filter(r => r && r.resourceType === "AllergyIntolerance" && conceptCode(r.verificationStatus) !== "entered-in-error");
+        showAllergies(summaryData.AllergyIntolerance);
       } catch (_) {
         status.hidden = true;
         const error = document.getElementById("allergies-error");
@@ -325,7 +366,8 @@
         const query = new URLSearchParams({ patient: client.patient.id });
         const resources = await client.request("MedicationRequest?" + query.toString(), { flat: true, pageLimit: 0 });
         if (!Array.isArray(resources)) throw new Error("Unexpected medication response");
-        showMedications(resources.filter(r => r && r.resourceType === "MedicationRequest"));
+        summaryData.MedicationRequest = resources.filter(r => r && r.resourceType === "MedicationRequest" && r.status !== "entered-in-error");
+        showMedications(summaryData.MedicationRequest);
       } catch (_) {
         status.hidden = true;
         const error = document.getElementById("medications-error");
@@ -439,6 +481,148 @@
       document.getElementById("medications-content").hidden = false;
       status.hidden = true;
     }
+
+
+    // Reads patient-scoped conditions or immunizations, preserving recorded status and date.
+    async function loadExtra(client, type, prefix) {
+      const status = document.getElementById(prefix + "-status");
+      try {
+        if (!client.patient.id) throw new Error("No patient context");
+        const records = await client.request(type + "?" + new URLSearchParams({patient: client.patient.id}), {flat: true, pageLimit: 0});
+        if (!Array.isArray(records)) throw new Error("Unexpected response");
+        summaryData[type] = records.filter(r => r?.resourceType === type && r.status !== "entered-in-error" && conceptCode(r.verificationStatus) !== "entered-in-error");
+        const list = document.getElementById(prefix + "-list");
+        list.replaceChildren();
+        summaryData[type].forEach(r => {
+          const li = document.createElement("li");
+          li.textContent = summaryLine(type, r);
+          list.append(li);
+        });
+        status.textContent = summaryData[type].length ? "" : "No records found. This does not confirm absence.";
+        status.hidden = summaryData[type].length > 0;
+      } catch (_) {
+        status.textContent = "Could not retrieve these records. Sign in again to retry.";
+      }
+    }
+
+    // Displays source-record labels, clinical status, medication directions and dates without guessing.
+    function summaryLine(type, r) {
+      const label = conceptLabel(r.code) || "Not recorded";
+      if (type === "Condition") return label + " · Clinical status: " + readableLabel(conceptLabel(r.clinicalStatus)) + " · Verification: " + readableLabel(conceptLabel(r.verificationStatus));
+      if (type === "Immunization") return (conceptLabel(r.vaccineCode) || "Vaccine not recorded") + " · " + readableLabel(r.status) + " · " + (r.occurrenceDateTime || r.occurrenceString || "Date not recorded");
+      if (type === "MedicationRequest") return medicationName(r) + " · " + readableLabel(r.status) + " · " + medicationDirections(r);
+      if (type === "AllergyIntolerance") return label + " · " + readableLabel(conceptLabel(r.clinicalStatus)) + " · Verification: " + readableLabel(conceptLabel(r.verificationStatus)) + " · Reactions: " + ((r.reaction || []).flatMap(x => (x.manifestation || []).map(conceptLabel)).filter(Boolean).join("; ") || "Not recorded") + " · Criticality: " + readableLabel(r.criticality);
+      const q = quantity(r);
+      const components = (r.component || []).map(c => (conceptLabel(c.code) || "Component") + ": " + (quantity(c) ? quantity(c).value + " " + quantity(c).unit : "Not recorded"));
+      return label + " · " + (q ? q.value + " " + q.unit : components.join("; ") || r.valueString || "Value not recorded") + " · " + (resultDate(r) || "Date not recorded");
+    }
+
+    const summarySections = [
+      ["Condition","Medical conditions","11450-4"],
+      ["AllergyIntolerance","Allergies","48765-2"],
+      ["MedicationRequest","Medication prescriptions","10160-0"],
+      ["Immunization","Immunizations","11369-6"],
+      ["Observation","Selected clinical results (including history)","30954-2"]
+    ];
+
+    // Changes views without navigating away or restarting SMART authentication.
+    function switchView(summary) {
+      document.getElementById("dashboard-view").hidden = summary;
+      document.getElementById("summary-view").hidden = !summary;
+      document.getElementById("dashboard-tab").setAttribute("aria-pressed", String(!summary));
+      document.getElementById("summary-tab").setAttribute("aria-pressed", String(summary));
+      if (summary) {
+        renderSummary();
+        document.getElementById("summary-heading").focus();
+      }
+    }
+    document.getElementById("dashboard-tab").addEventListener("click", () => switchView(false));
+    document.getElementById("summary-tab").addEventListener("click", () => switchView(true));
+    document.getElementById("review-summary").addEventListener("click", () => switchView(true));
+
+    // Shows exactly the sections available for local export; failed requests are not empty records.
+    function renderSummary() {
+      const preview = document.getElementById("summary-preview");
+      preview.replaceChildren();
+      if (!summaryData.patient) return;
+      const identity = document.createElement("p");
+      identity.textContent = formatName(summaryData.patient) + " · " + (summaryData.patient.gender || "Gender not recorded") + " · " + formatBirthDate(summaryData.patient.birthDate);
+      preview.append(identity);
+      for (const [type,title] of summarySections) {
+        const heading = document.createElement("h3");
+        heading.textContent = title;
+        preview.append(heading);
+        const list = document.createElement("ul");
+        list.className = "summary-list";
+        const rows = summaryData[type];
+        const lines = rows === null ? ["Unavailable or still loading."] : rows.length ? rows.map(r => summaryLine(type,r)) : ["No records found; absence not confirmed."];
+        lines.forEach(line => { const li = document.createElement("li"); li.textContent = line; list.append(li); });
+        preview.append(list);
+      }
+      const ready = summarySections.every(([type]) => Array.isArray(summaryData[type]));
+      document.getElementById("summary-status").textContent = ready ? "Summary ready for review." : "Some sections are unavailable or loading. Export is disabled until all requests succeed.";
+      document.getElementById("export-summary").disabled = !ready;
+    }
+
+    // Synthesizes a FHIR R4 document with a Composition first and internal section references.
+    // This is a teaching prototype, not a declaration of IPS profile conformance.
+    function ipsBundle(data) {
+      const now = new Date().toISOString();
+      const uuid = () => "urn:uuid:" + crypto.randomUUID();
+      const entries = [];
+      const entry = resource => {
+        const item = { fullUrl: uuid(), resource: JSON.parse(JSON.stringify(resource)) };
+        entries.push(item);
+        return item;
+      };
+      const patient = entry(data.patient);
+      const author = entry({resourceType:"Device", id:crypto.randomUUID(), deviceName:[{name:"My Health Record educational prototype",type:"user-friendly-name"}]});
+      const loinc = (code,display) => ({coding:[{system:"http://loinc.org",code,display}]});
+      const section = summarySections.map(([type,title,code]) => {
+        if (!Array.isArray(data[type])) throw new Error("Incomplete summary");
+        const refs = data[type].map(r => entry(r));
+        const result = {title,code:loinc(code,title)};
+        if (refs.length) result.entry = refs.map(e => ({reference:e.fullUrl}));
+        else result.emptyReason = {coding:[{system:"http://terminology.hl7.org/CodeSystem/list-empty-reason",code:"unavailable",display:"Unavailable"}],text:"No records returned; absence not established"};
+        return result;
+      });
+      // Remap references to included resources; external references are preserved, not fabricated.
+      const mapping = new Map(entries.filter(e => e.resource.id).map(e => [e.resource.resourceType + "/" + e.resource.id,e.fullUrl]));
+      const rewrite = obj => {
+        if (!obj || typeof obj !== "object") return;
+        if (typeof obj.reference === "string" && mapping.has(obj.reference)) obj.reference = mapping.get(obj.reference);
+        Object.values(obj).forEach(rewrite);
+      };
+      entries.forEach(e => rewrite(e.resource));
+      const composition = {resourceType:"Composition",status:"final",type:loinc("60591-5","Patient summary Document"),subject:{reference:patient.fullUrl},date:now,author:[{reference:author.fullUrl}],title:"Educational patient summary",section};
+      return {resourceType:"Bundle",type:"document",identifier:{system:"urn:ietf:rfc:3986",value:uuid()},timestamp:now,entry:[{fullUrl:uuid(),resource:composition},...entries]};
+    }
+
+    // Checks basic document structure and section links before offering a local JSON download.
+    // A full FHIR/IPS validator is still required before standards compliance can be asserted.
+    function checkSummaryBundle(bundle) {
+      const urls = new Set(bundle.entry.map(e => e.fullUrl));
+      const composition = bundle.entry[0]?.resource;
+      return bundle.type === "document" && composition?.resourceType === "Composition" &&
+        urls.size === bundle.entry.length && urls.has(composition.subject.reference) &&
+        composition.author.every(a => urls.has(a.reference)) &&
+        composition.section.every(s => (s.entry || []).every(e => urls.has(e.reference)));
+    }
+    document.getElementById("export-summary").addEventListener("click", () => {
+      try {
+        const bundle = ipsBundle(summaryData);
+        if (!checkSummaryBundle(bundle)) throw new Error("Document structure check failed");
+        const url = URL.createObjectURL(new Blob([JSON.stringify(bundle,null,2)],{type:"application/fhir+json"}));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "educational-health-summary.json";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url),1000);
+        document.getElementById("summary-status").textContent = "Local summary prepared. Keep this file private.";
+      } catch (_) {
+        document.getElementById("summary-status").textContent = "Could not prepare the summary. No information was uploaded.";
+      }
+    });
 
     // Searches only Observation for the authorized patient ID and eight LOINC codes, including recorded BMI (39156-5).
     // The client follows Bundle pages and returns the matching resources.
