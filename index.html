@@ -119,7 +119,7 @@
       <div id="patient-banner" hidden>
         <dl class="banner-identity">
           <div><dt>Age</dt><dd id="age"></dd></div>
-          <div><dt>Administrative gender</dt><dd id="gender"></dd></div>
+          <div><dt>Gender</dt><dd id="gender"></dd></div>
           <div><dt>Birth date</dt><dd id="birth-date"></dd></div>
         </dl>
         <div class="banner-allergy">
@@ -151,7 +151,7 @@
       <div id="dashboard-view">
       <section class="card" data-panel="home" aria-labelledby="home-heading">
         <h2 id="home-heading" tabindex="-1">My health overview</h2>
-        <p>Choose a section to review your health information.</p>
+        <p>Choose a section to review your health information. Information is limited to records available from connected healthcare systems.</p>
         <div class="home-links">
           <button type="button" data-go="history"><strong>Medical history</strong><span>Conditions, allergies, immunizations and past care</span></button>
           <button type="button" data-go="medications"><strong>Medications</strong><span>Active and previous prescriptions</span></button>
@@ -219,7 +219,7 @@
       </section>
       <section class="card" aria-labelledby="procedures-heading" data-panel="history" hidden>
         <h2 id="procedures-heading">Surgeries and procedures</h2>
-        <p class="med-note">Recorded procedures may include surgery, diagnostic tests and other interventions. Check the recorded status.</p>
+        <p class="med-note">Recorded surgeries, tests and other procedures. Routine medication documentation is not shown here.</p>
         <p id="procedures-status" role="status">Loading procedures…</p>
         <div id="procedures-list"></div>
       </section>
@@ -233,7 +233,7 @@
         <h2 id="summary-heading" tabindex="-1">My health summary</h2>
         <p class="med-note">Educational prototype · Review the information before sharing. Prescription records do not confirm current medication use.</p>
         <p id="summary-status" role="status">Loading health information…</p>
-        <p class="med-note">Expand each section to review the records. The download includes all available sections, including collapsed sections.</p>
+        <p class="med-note">Expand each section to review your records. Only information available from connected healthcare records is shown. The download also retains routine procedure documentation that is not shown here.</p>
         <div id="summary-preview"></div>
         <h3 class="subheading">Save your health summary</h3>
         <button class="summary-action" type="button" id="export-summary" disabled>Save FHIR summary (JSON)</button>
@@ -611,7 +611,7 @@
         const list = document.getElementById(prefix + "-list");
         list.replaceChildren();
         renderGroupedRecords(list, type, summaryData[type]);
-        status.textContent = summaryData[type].length ? "" : "No records found. This does not confirm absence.";
+        status.textContent = summaryData[type].length ? "" : "No records found.";
         status.hidden = summaryData[type].length > 0;
       } catch (_) {
         status.textContent = "Could not retrieve these records. Sign in again to retry.";
@@ -635,8 +635,8 @@
           (type!=="Encounter" || (inpatientEncounter(r)&&["finished","in-progress","onleave"].includes(r.status))));
         list.replaceChildren();
         renderPastHistory(list,type,summaryData[type]);
-        status.textContent=summaryData[type].length?"":"No "+(type==="Encounter"?"inpatient hospitalization":"procedure")+" records found in the connected record. Absence not confirmed.";
-        status.hidden=summaryData[type].length>0;
+        status.textContent=summaryData[type].length?"":"No records found.";
+        status.hidden=true;
       } catch(_) {
         summaryData[type]=null;
         status.textContent="Information unavailable from the connected server. Sign out and sign in again to retry.";
@@ -662,7 +662,7 @@
     }
     function recordedReference(ref) {
       const condition=linkedCondition(ref);
-      return condition ? (conceptLabel(condition.code)||ref.display||"Condition name not recorded") : ref?.display || (ref?.reference?"Referenced; details unavailable":"");
+      return condition ? (conceptLabel(condition.code)||ref.display||"Condition name not recorded") : ref?.display || (ref?.reference?"Additional details unavailable":"");
     }
     function appendRecordSource(card,r,type) {
       const details=document.createElement("details");details.className="record-source";
@@ -670,12 +670,12 @@
       const dl=document.createElement("dl");dl.className="record-fields";
       const field=(label,value)=>{const group=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value||"Not recorded";group.append(dt,dd);dl.append(group);};
       // meta.source identifies the recorded source URI, not necessarily the treating facility.
-      field("Record source",r.meta?.source||"Connected FHIR record; original source not specified");
+      field("Record source",r.meta?.source||"Original source not available");
       field("Last updated",r.meta?.lastUpdated?displayClinicalDate(r.meta.lastUpdated):"");
       if(type==="Condition"||type==="AllergyIntolerance") field("Verification",conceptLabel(r.verificationStatus));
       if(type==="Condition"){
         field("Onset",r.onsetDateTime?displayClinicalDate(r.onsetDateTime):r.onsetString);
-        field("Resolved / abatement date",r.abatementDateTime?displayClinicalDate(r.abatementDateTime):r.abatementString);
+        field("Date resolved",r.abatementDateTime?displayClinicalDate(r.abatementDateTime):r.abatementString);
         field("Recorded date",r.recordedDate?displayClinicalDate(r.recordedDate):"");
       }
       if(type!=="Encounter") {
@@ -689,36 +689,32 @@
       details.append(dl);card.append(details);
     }
 
-    function renderPastHistory(target,type,rows) {
-      if(!rows.length) return;
-      const wrap=document.createElement("div");wrap.className="history-groups";
-      const ordered=[...rows].sort((a,b)=>(Date.parse(historyPeriod(b,type).start)||0)-(Date.parse(historyPeriod(a,type).start)||0));
-      // Separate only explicitly recognized documentation activities.
-      // Unclassified procedures remain visible; never infer surgery from a label.
-      const routine = r => (r.code?.coding||[]).some(c=>c.system==="http://www.ama-assn.org/go/cpt" && c.code==="1159F") ||
+    // Hide only recognized routine medication documentation from clinical views.
+    // Keep the original Procedure resources in the local FHIR export.
+    function routineMedicationDocumentation(r) {
+      return (r.code?.coding||[]).some(c=>c.system==="http://www.ama-assn.org/go/cpt" && c.code==="1159F") ||
         [r.code?.text,...(r.code?.coding||[]).map(c=>c.display)].some(v=>typeof v==="string" && v.trim().toLowerCase()==="documentation of current medications");
-      const documentation=type==="Procedure"?ordered.filter(routine):[];
-      const remaining=type==="Procedure"?ordered.filter(r=>!routine(r)):ordered;
-      const isClinical=r=>(r.category?.coding||[]).some(c=>c.system==="http://snomed.info/sct" && ["387713003","103693007"].includes(c.code));
-      const clinical=type==="Procedure"?remaining.filter(isClinical):remaining;
-      const other=type==="Procedure"?remaining.filter(r=>!isClinical(r)):[];
-      const groups=type==="Procedure"?[["Surgeries and clinical procedures",clinical],["Other recorded procedures",other]]:[["",remaining]];
-      for(const [label,items] of groups){
-        if(type==="Procedure"){
-          const heading=document.createElement("h3");heading.className="subheading";heading.textContent=label;wrap.append(heading);
-          if(!items.length){const empty=document.createElement("p");empty.textContent="No records identified in this group; absence not confirmed.";wrap.append(empty);}
-        }
-      for(const r of items){
+    }
+    function visibleProcedures(rows) {return rows.filter(r=>!routineMedicationDocumentation(r));}
+    function historyStatus(status,type) {return type==="Encounter" && status==="finished"?"Completed":readableLabel(status);}
+    // Group only records with matching coded procedure identity, or identical text
+    // when neither record has a code. All individual dates and details are preserved.
+    function procedureGroupKey(r) {
+      const codes=(r.code?.coding||[]).filter(c=>c.system&&c.code).map(c=>JSON.stringify([c.system,c.code])).sort();
+      const label=conceptLabel(r.code);
+      return codes.length?"code:"+JSON.stringify(codes):label?"label:"+label.trim().toLowerCase():"unknown:"+String(r.id||"")+":"+JSON.stringify(r);
+    }
+    function pastHistoryCard(r,type) {
         const card=document.createElement("section");card.className="history-group";
         const h=document.createElement("h4");
         const reasons=(r.reasonCode||[]).map(conceptLabel).filter(Boolean);
         h.textContent=type==="Encounter"?(reasons.join("; ")||(r.type||[]).map(conceptLabel).filter(Boolean).join("; ")||"Inpatient encounter"):(conceptLabel(r.code)||"Procedure name not recorded");
         card.append(h);
-        const date=document.createElement("p");date.className="date";date.textContent=historyPeriodLabel(r,type)+" · "+readableLabel(r.status);card.append(date);
+        const date=document.createElement("p");date.className="date";date.textContent=historyPeriodLabel(r,type)+" · "+historyStatus(r.status,type);card.append(date);
         const details=document.createElement("details");
         const title=document.createElement("summary");title.textContent="View details";details.append(title);
-        const dl=document.createElement("dl");
-        const field=(label,value)=>{const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value||"Not recorded";dl.append(dt,dd);};
+        const dl=document.createElement("dl");dl.className="record-fields";
+        const field=(label,value)=>{const group=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value||"Not recorded";group.append(dt,dd);dl.append(group);};
         const ref=recordedReference;
         if(type==="Encounter"){
           field("Admission date",r.period?.start?displayClinicalDate(r.period.start):"");
@@ -735,20 +731,32 @@
           field("Body site",(r.bodySite||[]).map(conceptLabel).filter(Boolean).join("; "));
           field("Status reason",conceptLabel(r.statusReason));
         }
-        details.append(dl);card.append(details);appendRecordSource(card,r,type);wrap.append(card);
-      }
-      }
-      if(documentation.length){
-        const panel=document.createElement("details");panel.className="history-group";
-        const title=document.createElement("summary");title.textContent="Routine documentation activities ("+documentation.length+")";panel.append(title);
-        const h=document.createElement("h4");h.textContent="Documentation of current medications";panel.append(h);
-        const latest=document.createElement("p");latest.className="date";latest.textContent="Latest record: "+historyPeriodLabel(documentation[0],"Procedure");panel.append(latest);
-        const history=document.createElement("details");const heading=document.createElement("summary");heading.textContent="View all documentation records ("+documentation.length+")";history.append(heading);
-        const ul=document.createElement("ul");
-        for(const record of documentation){
-          const li=document.createElement("li");li.textContent=historyPeriodLabel(record,"Procedure")+" · "+readableLabel(record.status);appendRecordSource(li,record,"Procedure");ul.append(li);
+        details.append(dl);card.append(details);appendRecordSource(card,r,type);
+      return card;
+    }
+    function renderPastHistory(target,type,rows) {
+      const ordered=[...(type==="Procedure"?visibleProcedures(rows):rows)].sort((a,b)=>(Date.parse(historyPeriod(b,type).start)||0)-(Date.parse(historyPeriod(a,type).start)||0));
+      if(!ordered.length){const p=document.createElement("p");p.textContent="No records found.";target.append(p);return;}
+      const wrap=document.createElement("div");wrap.className="history-groups";
+      if(type==="Encounter"){
+        for(const r of ordered)wrap.append(pastHistoryCard(r,type));
+      }else{
+        const groups=new Map();
+        ordered.forEach((r,i)=>{
+          const key=conceptLabel(r.code)||(r.code?.coding||[]).some(c=>c.system&&c.code)?procedureGroupKey(r):"unknown-index:"+i;
+          if(!groups.has(key))groups.set(key,[]);
+          groups.get(key).push(r);
+        });
+        for(const items of groups.values()){
+          if(items.length===1){wrap.append(pastHistoryCard(items[0],type));continue;}
+          const card=document.createElement("section");card.className="history-group";
+          const h=document.createElement("h4");h.textContent=conceptLabel(items[0].code)||"Procedure name not recorded";card.append(h);
+          const p=document.createElement("p");p.className="latest-reading";p.textContent=historyPeriodLabel(items[0],type);card.append(p);
+          const status=document.createElement("p");status.className="date";status.textContent="Latest recorded procedure · "+historyStatus(items[0].status,type);card.append(status);
+          const history=document.createElement("details");const title=document.createElement("summary");title.textContent="View all records ("+items.length+")";history.append(title);
+          for(const item of items)history.append(pastHistoryCard(item,type));
+          card.append(history);wrap.append(card);
         }
-        history.append(ul);panel.append(history);wrap.append(panel);
       }
       target.append(wrap);
     }
@@ -832,7 +840,7 @@
         let key;
         if (type === "Immunization") key = vaccineFamily(r);
         else if (type === "Observation") key = observationFamily(r);
-        else if (type === "Condition") key = ["active","recurrence","relapse"].includes(conceptCode(r.clinicalStatus)) ? "Active conditions" : "Other condition records";
+        else if (type === "Condition") key = ["active","recurrence","relapse"].includes(conceptCode(r.clinicalStatus)) ? "Active conditions" : "Past and other medical conditions";
         else if (type === "MedicationRequest") key = r.status === "active" && ["order","original-order","reflex-order","filler-order","instance-order"].includes(r.intent) ? "Active prescriptions" : "Other prescription records";
         else key = "Recorded allergies";
         if (!groups.has(key)) groups.set(key,[]);
@@ -951,14 +959,14 @@
         section.dataset.summaryType=type;
         section.open=type==="AllergyIntolerance"||previousOpen.has(type);
         const heading=document.createElement("summary");
-        const rowsForCount=summaryData[type];
+        const rowsForCount=type==="Procedure"&&Array.isArray(summaryData[type])?visibleProcedures(summaryData[type]):summaryData[type];
         heading.textContent=title+" · "+(Array.isArray(rowsForCount)?rowsForCount.length+" records":"Unavailable / loading");
         section.append(heading);
         const list = document.createElement("div");
         const rows = summaryData[type];
         if (rows === null || !rows.length) {
           const p = document.createElement("p");
-          p.textContent = rows === null ? "Unavailable or still loading." : "No records found; absence not confirmed.";
+          p.textContent = rows === null ? "Information unavailable or still loading." : type==="AllergyIntolerance"?"No allergy records found. Status unconfirmed.":"No records found.";
           list.append(p);
         } else if (["Encounter","Procedure"].includes(type)) renderPastHistory(list,type,rows);
         else renderGroupedRecords(list, type, rows);
