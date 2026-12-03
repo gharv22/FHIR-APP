@@ -19,9 +19,11 @@ Educational SMART on FHIR R4 prototype. Not for production clinical use.
 
 ## Next development steps
 - [x] Clinical trends implemented; weight, HDL and blood pressure visually tested in sandbox (remaining scenarios pending)
-- [ ] Navigation, persistent identity/allergy banner and summary formatting; sandbox verification pending
+- [x] Navigation, persistent identity/allergy banner and summary formatting; user confirmed navigation works
 - [ ] Clinical information prioritization: reviewed code-based rules, provider flags and patient-selected highlights; deferred
-- [ ] Hospitalizations and surgical/procedural history (Encounter, Procedure; investigate availability)
+- [ ] Hospitalizations and surgical/procedural history (Encounter, Procedure): implementation proposed; sandbox permissions and data testing pending
+- [ ] Consistent record cards and expandable source/verification details: implemented in PR #14; verify in sandbox
+- [ ] Significant medical events and historical clinical risks (e.g., documented AKI, sepsis, C. difficile, prior bleeding): use reviewed clinical code sets and explicit record relationships; no diagnosis inference
 - [ ] Care team, PCP, specialists, office contacts and preferred pharmacy; distinguish reported vs recorded preferences
 - [ ] Upcoming appointments and visit preparation, printable summary and patient questions
 - [ ] Patient record review: flag missing, incorrect or outdated information, preserve original record and label pending verification

@@ -101,6 +101,11 @@
     .summary-section { border:1px solid #c6d1c1; border-radius:.65rem; padding:.8rem 1rem; margin:.75rem 0; }
     .summary-section > summary { color:#343c42; font-weight:650; cursor:pointer; padding:.25rem 0; }
     .summary-section > summary:focus-visible { outline:3px solid #365344; outline-offset:3px; }
+    .record-source { border-top:1px solid #c6d1c1; margin-top:.65rem; padding-top:.4rem; }
+    .record-source summary { color:#365344; font-weight:600; cursor:pointer; font-size:.9rem; }
+    .record-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.6rem 1rem; margin:.6rem 0; }
+    .record-fields dt { color:#424b42; font-size:.8rem; }
+    .record-fields dd { font-size:.9rem; overflow-wrap:anywhere; }
     [hidden] { display: none !important; }
     @media (max-width: 360px) { .result { grid-template-columns: 1fr; gap: .25rem; } .result dd { text-align: left; } }
   </style>
@@ -148,7 +153,7 @@
         <h2 id="home-heading" tabindex="-1">My health overview</h2>
         <p>Choose a section to review your health information.</p>
         <div class="home-links">
-          <button type="button" data-go="history"><strong>Medical history</strong><span>Conditions, allergies and immunizations</span></button>
+          <button type="button" data-go="history"><strong>Medical history</strong><span>Conditions, allergies, immunizations and past care</span></button>
           <button type="button" data-go="medications"><strong>Medications</strong><span>Active and previous prescriptions</span></button>
           <button type="button" data-go="results"><strong>Results &amp; trends</strong><span>Measurements, laboratory results and graphs</span></button>
           <button type="button" data-go="summary"><strong>Health summary</strong><span>Review, save and demonstrate sharing</span></button>
@@ -206,6 +211,18 @@
         <p id="immunizations-status" role="status">Loading immunizations…</p>
         <div id="immunizations-list"></div>
       </section>
+      <section class="card" aria-labelledby="hospitalizations-heading" data-panel="history" hidden>
+        <h2 id="hospitalizations-heading">Hospitalizations</h2>
+        <p class="med-note">Inpatient encounters documented in the connected record. Emergency and routine outpatient visits are not counted as hospital admissions.</p>
+        <p id="hospitalizations-status" role="status">Loading hospitalizations…</p>
+        <div id="hospitalizations-list"></div>
+      </section>
+      <section class="card" aria-labelledby="procedures-heading" data-panel="history" hidden>
+        <h2 id="procedures-heading">Surgeries and procedures</h2>
+        <p class="med-note">Recorded procedures may include surgery, diagnostic tests and other interventions. Check the recorded status.</p>
+        <p id="procedures-status" role="status">Loading procedures…</p>
+        <div id="procedures-list"></div>
+      </section>
       <section class="card" data-panel="home">
         <h2>Preparing for an appointment?</h2>
         <p>Review your health information in one place before your next visit.</p>
@@ -258,7 +275,7 @@
   </main>
   <script>
     var params = new URLSearchParams(location.search);
-    const summaryData = { patient: null, Condition: null, AllergyIntolerance: null, MedicationRequest: null, Immunization: null, Observation: null };
+    const summaryData = { patient: null, Condition: null, AllergyIntolerance: null, MedicationRequest: null, Immunization: null, Observation: null, Encounter: null, Procedure: null };
     var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
 
     // ready() finishes the redirect: it trades the code for a token and
@@ -351,7 +368,15 @@
         return;
       }
       // Start independent reads so one failed request cannot hide another section.
-      await Promise.all([loadAllergies(client), loadMedications(client), loadObservations(client), loadExtra(client, "Condition", "conditions"), loadExtra(client, "Immunization", "immunizations")]);
+      await Promise.all([loadAllergies(client), loadMedications(client), loadObservations(client), loadExtra(client, "Condition", "conditions"), loadExtra(client, "Immunization", "immunizations"), loadPastHistory(client,"Encounter","hospitalizations"), loadPastHistory(client,"Procedure","procedures")]);
+      // Re-render after all reads settle so explicitly linked conditions and encounters can resolve.
+      for(const [type,prefix] of [["Condition","conditions"],["Immunization","immunizations"],["Encounter","hospitalizations"],["Procedure","procedures"]]){
+        if(!Array.isArray(summaryData[type])) continue;
+        const list=document.getElementById(prefix+"-list");list.replaceChildren();
+        if(["Encounter","Procedure"].includes(type))renderPastHistory(list,type,summaryData[type]);else renderGroupedRecords(list,type,summaryData[type]);
+      }
+      if(Array.isArray(summaryData.AllergyIntolerance))showAllergies(summaryData.AllergyIntolerance);
+      if(Array.isArray(summaryData.MedicationRequest))showMedications(summaryData.MedicationRequest);
       renderSummary();
     }
 
@@ -441,6 +466,7 @@
           if (label === "Criticality" && record.criticality === "high") line.className = "high";
           item.appendChild(line);
         }
+        appendRecordSource(item,record,"AllergyIntolerance");
         list.appendChild(item);
       }
       status.hidden = true;
@@ -564,8 +590,8 @@
       const orderIntents = ["order", "original-order", "reflex-order", "filler-order", "instance-order"];
       const current = records.filter(r => r.status === "active" && orderIntents.includes(r.intent));
       const history = records.filter(r => !current.includes(r));
-      current.forEach(r => active.appendChild(medicationItem(r)));
-      history.forEach(r => other.appendChild(medicationItem(r)));
+      current.forEach(r => {const item=medicationItem(r);appendRecordSource(item,r,"MedicationRequest");active.appendChild(item);});
+      history.forEach(r => {const item=medicationItem(r);appendRecordSource(item,r,"MedicationRequest");other.appendChild(item);});
       document.getElementById("medications-active-empty").hidden = current.length > 0;
       document.getElementById("medications-history").hidden = history.length === 0;
       document.getElementById("medications-history-heading").textContent = "Other prescription records (" + history.length + ")";
@@ -590,6 +616,113 @@
       } catch (_) {
         status.textContent = "Could not retrieve these records. Sign in again to retry.";
       }
+    }
+
+    // Read only patient-scoped histories. Inpatient class codes identify admissions;
+    // a hospitalization element alone does not establish an inpatient stay.
+    function inpatientEncounter(r) {
+      const c=r.class;
+      return c?.system==="http://terminology.hl7.org/CodeSystem/v3-ActCode" && ["IMP","ACUTE","NONAC"].includes(c.code);
+    }
+    async function loadPastHistory(client,type,prefix) {
+      const status=document.getElementById(prefix+"-status");
+      const list=document.getElementById(prefix+"-list");
+      try {
+        if(!client.patient.id) throw new Error("No patient context");
+        const rows=await client.request(type+"?"+new URLSearchParams({patient:client.patient.id}),{flat:true,pageLimit:0});
+        if(!Array.isArray(rows)) throw new Error("Unexpected response");
+        summaryData[type]=rows.filter(r=>r?.resourceType===type && r.status!=="entered-in-error" &&
+          (type!=="Encounter" || (inpatientEncounter(r)&&["finished","in-progress","onleave"].includes(r.status))));
+        list.replaceChildren();
+        renderPastHistory(list,type,summaryData[type]);
+        status.textContent=summaryData[type].length?"":"No "+(type==="Encounter"?"inpatient hospitalization":"procedure")+" records found in the connected record. Absence not confirmed.";
+        status.hidden=summaryData[type].length>0;
+      } catch(_) {
+        summaryData[type]=null;
+        status.textContent="Information unavailable from the connected server. Sign out and sign in again to retry.";
+        status.hidden=false;
+      }
+    }
+    function historyPeriod(r,type) {
+      if(type==="Encounter") return r.period||{};
+      return r.performedPeriod||{start:r.performedDateTime};
+    }
+    function historyPeriodLabel(r,type) {
+      const p=historyPeriod(r,type);
+      if(p.start||p.end) return (p.start?displayClinicalDate(p.start):"Start date not recorded")+(p.end?" to "+displayClinicalDate(p.end):"");
+      if(type==="Procedure" && r.performedString) return r.performedString;
+      if(type==="Procedure" && r.performedAge) return "Age "+[r.performedAge.value,r.performedAge.unit||r.performedAge.code].filter(x=>x!==undefined).join(" ");
+      return "Date not recorded";
+    }
+
+    // Only explicit record references are linked; never infer diagnoses from dates or labs.
+    function linkedCondition(ref) {
+      const id=ref?.reference?.match(/^Condition\/([^/]+)$/)?.[1];
+      return id && (summaryData.Condition||[]).find(c=>c.id===id);
+    }
+    function recordedReference(ref) {
+      const condition=linkedCondition(ref);
+      return condition ? (conceptLabel(condition.code)||ref.display||"Condition name not recorded") : ref?.display || (ref?.reference?"Referenced; details unavailable":"");
+    }
+    function appendRecordSource(card,r,type) {
+      const details=document.createElement("details");details.className="record-source";
+      const title=document.createElement("summary");title.textContent="Record details and source";details.append(title);
+      const dl=document.createElement("dl");dl.className="record-fields";
+      const field=(label,value)=>{const group=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value||"Not recorded";group.append(dt,dd);dl.append(group);};
+      // meta.source identifies the recorded source URI, not necessarily the treating facility.
+      field("Record source",r.meta?.source||"Connected FHIR record; original source not specified");
+      field("Last updated",r.meta?.lastUpdated?displayClinicalDate(r.meta.lastUpdated):"");
+      if(type==="Condition"||type==="AllergyIntolerance") field("Verification",conceptLabel(r.verificationStatus));
+      if(type==="Condition"){
+        field("Onset",r.onsetDateTime?displayClinicalDate(r.onsetDateTime):r.onsetString);
+        field("Resolved / abatement date",r.abatementDateTime?displayClinicalDate(r.abatementDateTime):r.abatementString);
+        field("Recorded date",r.recordedDate?displayClinicalDate(r.recordedDate):"");
+      }
+      if(type!=="Encounter") {
+        const encounterRef=r.encounter;
+        const id=encounterRef?.reference?.match(/^Encounter\/([^/]+)$/)?.[1];
+        const encounter=id && (summaryData.Encounter||[]).find(e=>e.id===id);
+        field("Associated encounter",encounter ? "Inpatient encounter · "+historyPeriodLabel(encounter,"Encounter") : recordedReference(encounterRef));
+      }
+      if(type==="Encounter")field("Recorded facility",recordedReference(r.serviceProvider));
+      if(type==="Procedure")field("Recorded location",recordedReference(r.location));
+      details.append(dl);card.append(details);
+    }
+
+    function renderPastHistory(target,type,rows) {
+      if(!rows.length) return;
+      const wrap=document.createElement("div");wrap.className="history-groups";
+      const ordered=[...rows].sort((a,b)=>(Date.parse(historyPeriod(b,type).start)||0)-(Date.parse(historyPeriod(a,type).start)||0));
+      for(const r of ordered){
+        const card=document.createElement("section");card.className="history-group";
+        const h=document.createElement("h4");
+        const reasons=(r.reasonCode||[]).map(conceptLabel).filter(Boolean);
+        h.textContent=type==="Encounter"?(reasons.join("; ")||(r.type||[]).map(conceptLabel).filter(Boolean).join("; ")||"Inpatient encounter"):(conceptLabel(r.code)||"Procedure name not recorded");
+        card.append(h);
+        const date=document.createElement("p");date.className="date";date.textContent=historyPeriodLabel(r,type)+" · "+readableLabel(r.status);card.append(date);
+        const details=document.createElement("details");
+        const title=document.createElement("summary");title.textContent="View details";details.append(title);
+        const dl=document.createElement("dl");
+        const field=(label,value)=>{const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value||"Not recorded";dl.append(dt,dd);};
+        const ref=recordedReference;
+        if(type==="Encounter"){
+          field("Admission date",r.period?.start?displayClinicalDate(r.period.start):"");
+          field("End date",r.period?.end?displayClinicalDate(r.period.end):"");
+          field("Facility",ref(r.serviceProvider)||(r.location||[]).map(x=>ref(x.location)).filter(Boolean).join("; "));
+          field("Recorded reasons",[...reasons,...(r.reasonReference||[]).map(ref)].filter(Boolean).join("; "));
+          field("Recorded diagnoses",(r.diagnosis||[]).map(x=>[ref(x.condition),conceptLabel(x.use)].filter(Boolean).join(" · ")).filter(Boolean).join("; "));
+          field("Discharge disposition",conceptLabel(r.hospitalization?.dischargeDisposition));
+        }else{
+          field("Category",conceptLabel(r.category));
+          field("Facility or location",ref(r.location));
+          field("Performing provider",(r.performer||[]).map(x=>ref(x.actor)).filter(Boolean).join("; "));
+          field("Outcome",conceptLabel(r.outcome));
+          field("Body site",(r.bodySite||[]).map(conceptLabel).filter(Boolean).join("; "));
+          field("Status reason",conceptLabel(r.statusReason));
+        }
+        details.append(dl);card.append(details);appendRecordSource(card,r,type);wrap.append(card);
+      }
+      target.append(wrap);
     }
 
     // Displays source-record labels, clinical status, medication directions and dates without guessing.
@@ -702,6 +835,7 @@
           for (const record of records) {
             const li = document.createElement("li");
             li.textContent = type === "Observation" ? summaryLine(type,record) + " · " + readableLabel(record.status) : summaryLine(type,record);
+            if(type==="Immunization") appendRecordSource(li,record,type);
             list.append(li);
           }
           history.append(label,list);
@@ -712,6 +846,7 @@
           for (const record of records) {
             const li = document.createElement("li");
             li.textContent = summaryLine(type,record);
+            appendRecordSource(li,record,type);
             list.append(li);
           }
           card.append(list);
@@ -727,6 +862,12 @@
       ["MedicationRequest","Medication prescriptions","10160-0"],
       ["Immunization","Immunizations","11369-6"],
       ["Observation","Vitals and laboratory history","30954-2"]
+    ];
+
+    // Optional local-export sections; keep the existing fictional QR document unchanged.
+    const optionalHistorySections=[
+      ["Encounter","Hospitalizations","11336-5"],
+      ["Procedure","Surgeries and procedures","47519-4"]
     ];
 
     // Changes views without navigating away or restarting SMART authentication.
@@ -774,9 +915,9 @@
       if (!summaryData.patient) return;
       // Patient identity is already visible in the persistent banner.
       // Keep all sections present, with independent disclosure controls.
-      const displayOrder=["AllergyIntolerance","Condition","MedicationRequest","Immunization","Observation"];
+      const displayOrder=["AllergyIntolerance","Condition","MedicationRequest","Immunization","Encounter","Procedure","Observation"];
       for (const type of displayOrder) {
-        const [,title]=summarySections.find(section=>section[0]===type);
+        const [,title]=[...summarySections,...optionalHistorySections].find(section=>section[0]===type);
         const section=document.createElement("details");
         section.className="summary-section";
         section.dataset.summaryType=type;
@@ -791,18 +932,20 @@
           const p = document.createElement("p");
           p.textContent = rows === null ? "Unavailable or still loading." : "No records found; absence not confirmed.";
           list.append(p);
-        } else renderGroupedRecords(list, type, rows);
+        } else if (["Encounter","Procedure"].includes(type)) renderPastHistory(list,type,rows);
+        else renderGroupedRecords(list, type, rows);
         section.append(list);
         preview.append(section);
       }
       const ready = summarySections.every(([type]) => Array.isArray(summaryData[type]));
-      document.getElementById("summary-status").textContent = ready ? "Summary ready for review." : "Some sections are unavailable or loading. Export is disabled until all requests succeed.";
+      const missingHistory=optionalHistorySections.filter(([type])=>!Array.isArray(summaryData[type])).map(([,title])=>title);
+      document.getElementById("summary-status").textContent = ready ? (missingHistory.length?"Summary ready for review. Optional history unavailable or loading: "+missingHistory.join(", ")+". These sections will be marked unavailable in the download.":"Summary ready for review.") : "Some core sections are unavailable or loading. Export is disabled until core requests succeed.";
       document.getElementById("export-summary").disabled = !ready;
     }
 
     // Synthesizes a FHIR R4 document with a Composition first and internal section references.
     // This is a teaching prototype, not a declaration of IPS profile conformance.
-    function ipsBundle(data) {
+    function ipsBundle(data, includeHistory=false) {
       const now = new Date().toISOString();
       const uuid = () => "urn:uuid:" + crypto.randomUUID();
       const entries = [];
@@ -814,12 +957,13 @@
       const patient = entry(data.patient);
       const author = entry({resourceType:"Device", id:crypto.randomUUID(), deviceName:[{name:"My Health Record educational prototype",type:"user-friendly-name"}]});
       const loinc = (code,display) => ({coding:[{system:"http://loinc.org",code,display}]});
-      const section = summarySections.map(([type,title,code]) => {
-        if (!Array.isArray(data[type])) throw new Error("Incomplete summary");
-        const refs = data[type].map(r => entry(r));
+      const selected=includeHistory?[...summarySections,...optionalHistorySections]:summarySections;
+      const section = selected.map(([type,title,code]) => {
+        if (!Array.isArray(data[type]) && summarySections.some(([t])=>t===type)) throw new Error("Incomplete summary");
+        const refs = (data[type]||[]).map(r => entry(r));
         const result = {title,code:loinc(code,title)};
         if (refs.length) result.entry = refs.map(e => ({reference:e.fullUrl}));
-        else result.emptyReason = {coding:[{system:"http://terminology.hl7.org/CodeSystem/list-empty-reason",code:"unavailable",display:"Unavailable"}],text:"No records returned; absence not established"};
+        else result.emptyReason = {coding:[{system:"http://terminology.hl7.org/CodeSystem/list-empty-reason",code:"unavailable",display:"Unavailable"}],text:Array.isArray(data[type])?"No records returned; absence not established":"Section unavailable from connected server"};
         return result;
       });
       // Remap references to included resources; external references are preserved, not fabricated.
@@ -846,7 +990,7 @@
     }
     document.getElementById("export-summary").addEventListener("click", () => {
       try {
-        const bundle = ipsBundle(summaryData);
+        const bundle = ipsBundle(summaryData,true);
         if (!checkSummaryBundle(bundle)) throw new Error("Document structure check failed");
         const url = URL.createObjectURL(new Blob([JSON.stringify(bundle,null,2)],{type:"application/fhir+json"}));
         const link = document.createElement("a");
