@@ -18,8 +18,9 @@ Educational SMART on FHIR R4 prototype. Not for production clinical use.
 - [ ] Production-grade secure sharing, expiry, revocation and recipient authentication
 
 ## Next development steps
-- [ ] Clinical trends: weight, BMI, blood pressure, HDL and LDL; neutral change descriptions; verify in sandbox
-- [ ] Navigation and dashboard organization
+- [x] Clinical trends implemented; weight, HDL and blood pressure visually tested in sandbox (remaining scenarios pending)
+- [ ] Navigation, persistent identity/allergy banner and summary formatting; sandbox verification pending
+- [ ] Clinical information prioritization: reviewed code-based rules, provider flags and patient-selected highlights; deferred
 - [ ] Hospitalizations and surgical/procedural history (Encounter, Procedure; investigate availability)
 - [ ] Care team, PCP, specialists, office contacts and preferred pharmacy; distinguish reported vs recorded preferences
 - [ ] Upcoming appointments and visit preparation, printable summary and patient questions
