@@ -2,11 +2,17 @@
 
 Educational SMART on FHIR R4 prototype. Not for production clinical use.
 
+## Mission
+
+Empower patients to access, understand, manage and share their health information while reducing barriers to care, particularly in rural and medically underserved communities. Rural health is a foundational focus, not a limit on who the application serves.
+
 ## Design principles
 - Reduce repetitive intake and patient burden.
 - Improve care coordination, particularly in rural settings.
 - Support accessible, patient-centered design and autonomy.
 - Preserve clinical accuracy, privacy, provenance and original records.
+- Prioritize health equity, mobile-first and low-bandwidth access, plain language, accessible navigation and affordability.
+- Explore validated multilingual support, authorized caregiver access and printable/offline options without compromising privacy.
 
 ## Current milestones
 - [x] SMART patient authentication and read-only dashboard
@@ -24,18 +30,19 @@ Educational SMART on FHIR R4 prototype. Not for production clinical use.
 - [x] Hospitalizations and surgical/procedural history (Encounter, Procedure): sandbox records rendered successfully; broader testing pending
 - [x] Expandable record source/verification details: visually tested in sandbox
 - [x] Routine medication documentation grouped in PR #15; visually tested
-- [ ] Simplify wording, group repeated procedures and hide routine documentation from clinical views while retaining original records
+- [ ] Simplify wording, group repeated procedures and hide routine medication documentation from clinical views while retaining original records: implemented in PR #16; sandbox testing pending
 - [ ] Significant medical events and historical clinical risks (e.g., documented AKI, sepsis, C. difficile, prior bleeding): use reviewed clinical code sets and explicit record relationships; no diagnosis inference
 - [ ] Care team, PCP, specialists, office contacts and preferred pharmacy; distinguish reported vs recorded preferences
 - [ ] Upcoming appointments and visit preparation, printable summary and patient questions
 - [ ] Patient record review: flag missing, incorrect or outdated information, preserve original record and label pending verification
-- [ ] Patient-contributed outside records and document review (core rural health priority; see dedicated workstream below)
+- [ ] Patient-contributed outside records and document review (core health equity priority; see dedicated workstream below)
+- [ ] Community resource navigation and access to care (core health equity priority; see dedicated workstream below)
 - [ ] Medication reconciliation including OTC and patient-reported medicines
 - [ ] Preventive care and vaccine decision support: versioned, reviewed CDC/ACIP rules, uncertainty, eligibility, guideline maintenance
 - [ ] Pediatric growth charts with validated age/sex reference data; adult height remains historical record
 - [ ] Multi-organization connections with identity matching, deduplication, provenance and authorized access
 
-## Core rural health workstream: patient-contributed outside records
+## Core health equity workstream: patient-contributed outside records
 
 Goal: help patients bridge gaps in interoperability when primary care, hospitals, specialists, laboratories and pharmacies do not exchange complete records. Do not require patients to manually retype entire discharge summaries or visit records.
 
@@ -51,6 +58,19 @@ Goal: help patients bridge gaps in interoperability when primary care, hospitals
 - [ ] Before real patient documents: secure authentication, authorization, protected storage/processing, retention/deletion controls, audit logs, appropriate consent and regulatory/security review. Never use the public teaching host for real documents.
 
 This is a core capability even without multi-facility connectivity, not a replacement for interoperable clinical records. Patient confirmation of transcription is not clinical verification.
+
+## Core health equity workstream: community resources and access to care
+
+Goal: help patients in rural, urban and suburban underserved communities find practical support, coordinate specialty care and address barriers to accessing healthcare. Resource navigation complements, not replaces, clinical care or emergency services.
+
+- [ ] Patient-controlled ZIP code/county search, without requiring precise location or sharing clinical records with directory providers.
+- [ ] Explore official/local directories and partnerships: HRSA health centers, 211, Medicare Care Compare, state/local health departments, Area Agencies on Aging and community organizations. Verify access terms, data accuracy and refresh cadence.
+- [ ] Resource categories: primary and specialty care, pharmacies, free/sliding-scale clinics, medication and financial assistance, transportation, food, housing, behavioral health, screenings/vaccinations, aging and disability support.
+- [ ] Where verifiable, show contact information, distance, accessibility, eligibility, insurance/affordability and transportation options; label unknown values and last verification date.
+- [ ] Connect resource navigation to upcoming appointments and care-team information, with patient choice and no automatic referrals or unsupported clinical recommendations.
+- [ ] Test with rural and other underserved populations, including older adults, people with disabilities, limited English proficiency, limited connectivity and uninsured/underinsured patients.
+- [ ] Use plain language, accessible controls, low-bandwidth and printable options; investigate authorized caregiver access and validated translations.
+- [ ] Maintain directory provenance, update and correction processes; verify resources before representing them as available. Avoid sharing sensitive patient data with third-party directories.
 
 ## Release guardrails
 No real patient data on public demo hosting. No clinical recommendations from trends alone. No extra FHIR scopes until needed and reviewed. Distinguish absent data from unavailable records. Test with synthetic patients before merging. Seek clinical and patient usability feedback before clinical deployment.
