@@ -649,7 +649,7 @@
     }
     function historyPeriodLabel(r,type) {
       const p=historyPeriod(r,type);
-      if(p.start||p.end) return (p.start?displayClinicalDate(p.start):"Start date not recorded")+(p.end?" to "+displayClinicalDate(p.end):"");
+      if(p.start||p.end) return (p.start?displayClinicalDate(p.start):"Start date not recorded")+(p.end&&displayClinicalDate(p.end)!==displayClinicalDate(p.start)?" to "+displayClinicalDate(p.end):"");
       if(type==="Procedure" && r.performedString) return r.performedString;
       if(type==="Procedure" && r.performedAge) return "Age "+[r.performedAge.value,r.performedAge.unit||r.performedAge.code].filter(x=>x!==undefined).join(" ");
       return "Date not recorded";
@@ -693,7 +693,22 @@
       if(!rows.length) return;
       const wrap=document.createElement("div");wrap.className="history-groups";
       const ordered=[...rows].sort((a,b)=>(Date.parse(historyPeriod(b,type).start)||0)-(Date.parse(historyPeriod(a,type).start)||0));
-      for(const r of ordered){
+      // Separate only explicitly recognized documentation activities.
+      // Unclassified procedures remain visible; never infer surgery from a label.
+      const routine = r => (r.code?.coding||[]).some(c=>c.system==="http://www.ama-assn.org/go/cpt" && c.code==="1159F") ||
+        [r.code?.text,...(r.code?.coding||[]).map(c=>c.display)].some(v=>typeof v==="string" && v.trim().toLowerCase()==="documentation of current medications");
+      const documentation=type==="Procedure"?ordered.filter(routine):[];
+      const remaining=type==="Procedure"?ordered.filter(r=>!routine(r)):ordered;
+      const isClinical=r=>(r.category?.coding||[]).some(c=>c.system==="http://snomed.info/sct" && ["387713003","103693007"].includes(c.code));
+      const clinical=type==="Procedure"?remaining.filter(isClinical):remaining;
+      const other=type==="Procedure"?remaining.filter(r=>!isClinical(r)):[];
+      const groups=type==="Procedure"?[["Surgeries and clinical procedures",clinical],["Other recorded procedures",other]]:[["",remaining]];
+      for(const [label,items] of groups){
+        if(type==="Procedure"){
+          const heading=document.createElement("h3");heading.className="subheading";heading.textContent=label;wrap.append(heading);
+          if(!items.length){const empty=document.createElement("p");empty.textContent="No records identified in this group; absence not confirmed.";wrap.append(empty);}
+        }
+      for(const r of items){
         const card=document.createElement("section");card.className="history-group";
         const h=document.createElement("h4");
         const reasons=(r.reasonCode||[]).map(conceptLabel).filter(Boolean);
@@ -721,6 +736,19 @@
           field("Status reason",conceptLabel(r.statusReason));
         }
         details.append(dl);card.append(details);appendRecordSource(card,r,type);wrap.append(card);
+      }
+      }
+      if(documentation.length){
+        const panel=document.createElement("details");panel.className="history-group";
+        const title=document.createElement("summary");title.textContent="Routine documentation activities ("+documentation.length+")";panel.append(title);
+        const h=document.createElement("h4");h.textContent="Documentation of current medications";panel.append(h);
+        const latest=document.createElement("p");latest.className="date";latest.textContent="Latest record: "+historyPeriodLabel(documentation[0],"Procedure");panel.append(latest);
+        const history=document.createElement("details");const heading=document.createElement("summary");heading.textContent="View all documentation records ("+documentation.length+")";history.append(heading);
+        const ul=document.createElement("ul");
+        for(const record of documentation){
+          const li=document.createElement("li");li.textContent=historyPeriodLabel(record,"Procedure")+" · "+readableLabel(record.status);appendRecordSource(li,record,"Procedure");ul.append(li);
+        }
+        history.append(ul);panel.append(history);wrap.append(panel);
       }
       target.append(wrap);
     }
