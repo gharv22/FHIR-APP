@@ -80,6 +80,12 @@
     .share-panel button { margin: .35rem 0; }
     #share-qr { display: inline-block; padding: 20px; background: white; max-width: 100%; }
     #share-qr img, #share-qr canvas { max-width: 100%; height: auto; }
+    .trend summary { cursor:pointer; color:#365344; font-weight:600; padding:.4rem 0; }
+    .trend svg { display:block; width:100%; max-width:36rem; margin:.5rem auto; }
+    .trend p { font-size:.875rem; }
+    .trend table { width:100%; border-collapse:collapse; font-size:.85rem; }
+    .trend caption { text-align:left; font-weight:600; }
+    .trend th,.trend td { text-align:left; border-bottom:1px solid #c6d1c1; padding:.3rem; overflow-wrap:anywhere; }
     [hidden] { display: none !important; }
     @media (max-width: 360px) { .result { grid-template-columns: 1fr; gap: .25rem; } .result dd { text-align: left; } }
   </style>
@@ -154,6 +160,8 @@
           <div class="result"><dt>HDL</dt><dd><span class="measurement"><span class="measurement-value missing" id="hdl-value">Not recorded</span><span class="measurement-unit" id="hdl-unit"></span></span><span class="date" id="hdl-date"></span></dd></div>
           <div class="result"><dt>LDL</dt><dd><span class="measurement"><span class="measurement-value missing" id="ldl-value">Not recorded</span><span class="measurement-unit" id="ldl-unit"></span></span><span class="date" id="ldl-date"></span></dd></div>
         </dl>
+        <h3 class="subheading" id="dashboard-trends-heading" hidden>Measurement trends</h3>
+        <div id="dashboard-trends" class="history-groups"></div>
         </div>
       </section>
       <section class="card" aria-labelledby="conditions-heading">
@@ -660,6 +668,7 @@
             list.append(li);
           }
           history.append(label,list);
+          if (type === "Observation") appendTrend(card, key === "Blood pressure" ? rows : records, key);
           card.append(history);
         } else {
           const list = document.createElement("ul");
@@ -985,6 +994,111 @@
     }
 
     // Writes the large number and smaller unit as separate text, with the date when available.
+
+    // Trend graphs use only finalized, dated, comparable LOINC observations.
+    // No clinical interpretation, unit guessing, or invented measurements.
+    function appendTrend(target, records, name) {
+      const specs = {
+        "Weight":[["29463-7","Weight","kg",1]],
+        "Body mass index (BMI)":[["39156-5","BMI","kg/m²",1]],
+        "Blood pressure":[["8480-6","Systolic","mmHg",0],["8462-4","Diastolic","mmHg",0]],
+        "Systolic blood pressure":[["8480-6","Systolic","mmHg",0]],
+        "Diastolic blood pressure":[["8462-4","Diastolic","mmHg",0]],
+        "HDL cholesterol":[["2085-9","HDL","mg/dL",0]],
+        "LDL cholesterol":[["13457-7","LDL","mg/dL",0]]
+      };
+      if (!specs[name]) return;
+      const series = specs[name].map(([code,label,unit,precision]) => {
+        const byTime = new Map();
+        for (const r of records) {
+          if (!["final","amended","corrected"].includes(r.status)) continue;
+          const date = r.effectiveDateTime;
+          if (!/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(date || "")) continue;
+          const time = Date.parse(date);
+          if (!Number.isFinite(time)) continue;
+          const item = hasCode(r,code) ? r : (hasCode(r,"85354-9") || hasCode(r,"55284-4")) ? (r.component || []).find(c=>hasCode(c,code)) : null;
+          const q = item?.valueQuantity;
+          if (!Number.isFinite(q?.value) || q.comparator || (q.system && q.system !== "http://unitsofmeasure.org")) continue;
+          const raw = q.code || q.unit || "";
+          const normalized = /^(kg\/m2|kg\/m\^2|kg\/m²)$/.test(raw) ? "kg/m²" : pressureUnit({code:raw});
+          if (normalized !== unit) continue;
+          if (!byTime.has(time)) byTime.set(time,new Set());
+          byTime.get(time).add(q.value);
+        }
+        // Conflicting values at the same timestamp are not arbitrarily selected.
+        const points = [...byTime].filter(([,v])=>v.size===1).map(([time,v])=>({time,value:[...v][0]})).sort((a,b)=>a.time-b.time);
+        return {label,unit,precision,points};
+      }).filter(x=>x.points.length>=2);
+      if (!series.length) return;
+      const details = document.createElement("details");
+      details.className = "trend";
+      const heading = document.createElement("summary");
+      heading.textContent = "View trend";
+      details.append(heading);
+      const all = series.flatMap(x=>x.points);
+      const t0 = Math.min(...all.map(p=>p.time)), t1 = Math.max(...all.map(p=>p.time));
+      const min = Math.min(...all.map(p=>p.value)), max = Math.max(...all.map(p=>p.value));
+      const padding = Math.max((max-min)*.15, Math.abs(max)*.03, .1);
+      const low = min-padding, high = max+padding;
+      const x = t=>56+(t-t0)/(t1-t0)*272;
+      const y = v=>150-(v-low)/(high-low)*126;
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns,"svg");
+      svg.setAttribute("viewBox","0 0 350 190");
+      svg.setAttribute("role","img");
+      svg.setAttribute("aria-label",name+" trend; exact values are in the table below");
+      const draw = (tag,attrs,label) => {
+        const el=document.createElementNS(ns,tag);
+        for(const [k,v] of Object.entries(attrs)) el.setAttribute(k,String(v));
+        if(label!==undefined) el.textContent=label;
+        svg.append(el);
+        return el;
+      };
+      const dateLabel = t=>new Intl.DateTimeFormat("en-US",{year:"numeric",month:"short",day:"numeric",timeZone:"UTC"}).format(new Date(t));
+      for(let i=0;i<=4;i++){
+        const v=low+(high-low)*i/4;
+        draw("line",{x1:56,x2:328,y1:y(v),y2:y(v),stroke:"#c6d1c1","stroke-dasharray":"3 3"});
+        draw("text",{x:49,y:y(v)+3,"text-anchor":"end","font-size":10,fill:"#343c42"},formatNumber(v,series[0].precision||0));
+      }
+      draw("text",{x:56,y:12,"font-size":10,fill:"#343c42"},series[0].unit);
+      draw("text",{x:56,y:174,"font-size":10,fill:"#343c42"},dateLabel(t0));
+      draw("text",{x:328,y:174,"text-anchor":"end","font-size":10,fill:"#343c42"},dateLabel(t1));
+      series.forEach((item,i)=>{
+        const color=item.label==="Diastolic"?"#54745a":"#343c42";
+        const dash=item.label==="Diastolic"?"5 4":"none";
+        draw("polyline",{points:item.points.map(p=>x(p.time)+","+y(p.value)).join(" "),fill:"none",stroke:color,"stroke-width":2.5,"stroke-dasharray":dash});
+        item.points.forEach(p=>{
+          const dot=draw("circle",{cx:x(p.time),cy:y(p.value),r:3,fill:color});
+          const title=document.createElementNS(ns,"title");
+          title.textContent=item.label+": "+formatNumber(p.value,item.precision)+" "+item.unit+" · "+dateLabel(p.time);
+          dot.append(title);
+        });
+      });
+      details.append(svg);
+      for(const item of series){
+        const note=document.createElement("p");
+        const a=item.points.at(-2), b=item.points.at(-1);
+        const change=Number((Number(formatNumber(b.value,item.precision))-Number(formatNumber(a.value,item.precision))).toFixed(item.precision));
+        note.textContent=item.label+(item.label==="Diastolic"?" (dashed line)":" (solid line)")+" · "+(change===0?"Unchanged at displayed precision":"Change: "+(change>0?"+":"")+formatNumber(change,item.precision)+" "+item.unit)+" · "+dateLabel(a.time)+" to "+dateLabel(b.time);
+        details.append(note);
+      }
+      const hint=document.createElement("p");
+      hint.className="med-note";
+      hint.textContent="Recorded changes only; not a clinical interpretation. Lines connect recorded dates, not continuous measurements. Missing, conflicting, non-final or incompatible results are excluded.";
+      details.append(hint);
+      const table=document.createElement("table");
+      const caption=document.createElement("caption");caption.textContent="Comparable recorded results";table.append(caption);
+      const head=table.createTHead().insertRow();
+      for(const label of ["Date (UTC)","Measurement","Value"]){const th=document.createElement("th");th.scope="col";th.textContent=label;head.append(th);}
+      const body=table.createTBody();
+      for(const p of series.flatMap(item=>item.points.map(p=>({...p,item}))).sort((a,b)=>b.time-a.time)){
+        const row=body.insertRow();
+        for(const value of [dateLabel(p.time),p.item.label,formatNumber(p.value,p.item.precision)+" "+p.item.unit]) row.insertCell().textContent=value;
+      }
+      details.append(table);
+      target.append(details);
+    }
+
     function showResult(id, value, date, unit = "") {
       const number = document.getElementById(id + "-value");
       number.textContent = value;
@@ -1008,6 +1122,15 @@
       }
       const bp = bloodPressure(matching);
       showResult("bp", bp.value, bp.date, bp.unit);
+      const trends = document.getElementById("dashboard-trends");
+      trends.replaceChildren();
+      for (const name of ["Weight","Body mass index (BMI)","Blood pressure","HDL cholesterol","LDL cholesterol"]) {
+        const card=document.createElement("section");card.className="history-group";
+        const h=document.createElement("h4");h.textContent=name;card.append(h);
+        appendTrend(card,matching,name);
+        if(card.querySelector("details")) trends.append(card);
+      }
+      document.getElementById("dashboard-trends-heading").hidden=!trends.children.length;
       document.getElementById("results-list").hidden = false;
     }
   </script>
