@@ -101,6 +101,11 @@
     .summary-section { border:1px solid #c6d1c1; border-radius:.65rem; padding:.8rem 1rem; margin:.75rem 0; }
     .summary-section > summary { color:#343c42; font-weight:650; cursor:pointer; padding:.25rem 0; }
     .summary-section > summary:focus-visible { outline:3px solid #365344; outline-offset:3px; }
+    .record-source { border-top:1px solid #c6d1c1; margin-top:.65rem; padding-top:.4rem; }
+    .record-source summary { color:#365344; font-weight:600; cursor:pointer; font-size:.9rem; }
+    .record-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.6rem 1rem; margin:.6rem 0; }
+    .record-fields dt { color:#424b42; font-size:.8rem; }
+    .record-fields dd { font-size:.9rem; overflow-wrap:anywhere; }
     [hidden] { display: none !important; }
     @media (max-width: 360px) { .result { grid-template-columns: 1fr; gap: .25rem; } .result dd { text-align: left; } }
   </style>
@@ -364,6 +369,14 @@
       }
       // Start independent reads so one failed request cannot hide another section.
       await Promise.all([loadAllergies(client), loadMedications(client), loadObservations(client), loadExtra(client, "Condition", "conditions"), loadExtra(client, "Immunization", "immunizations"), loadPastHistory(client,"Encounter","hospitalizations"), loadPastHistory(client,"Procedure","procedures")]);
+      // Re-render after all reads settle so explicitly linked conditions and encounters can resolve.
+      for(const [type,prefix] of [["Condition","conditions"],["Immunization","immunizations"],["Encounter","hospitalizations"],["Procedure","procedures"]]){
+        if(!Array.isArray(summaryData[type])) continue;
+        const list=document.getElementById(prefix+"-list");list.replaceChildren();
+        if(["Encounter","Procedure"].includes(type))renderPastHistory(list,type,summaryData[type]);else renderGroupedRecords(list,type,summaryData[type]);
+      }
+      if(Array.isArray(summaryData.AllergyIntolerance))showAllergies(summaryData.AllergyIntolerance);
+      if(Array.isArray(summaryData.MedicationRequest))showMedications(summaryData.MedicationRequest);
       renderSummary();
     }
 
@@ -453,6 +466,7 @@
           if (label === "Criticality" && record.criticality === "high") line.className = "high";
           item.appendChild(line);
         }
+        appendRecordSource(item,record,"AllergyIntolerance");
         list.appendChild(item);
       }
       status.hidden = true;
@@ -576,8 +590,8 @@
       const orderIntents = ["order", "original-order", "reflex-order", "filler-order", "instance-order"];
       const current = records.filter(r => r.status === "active" && orderIntents.includes(r.intent));
       const history = records.filter(r => !current.includes(r));
-      current.forEach(r => active.appendChild(medicationItem(r)));
-      history.forEach(r => other.appendChild(medicationItem(r)));
+      current.forEach(r => {const item=medicationItem(r);appendRecordSource(item,r,"MedicationRequest");active.appendChild(item);});
+      history.forEach(r => {const item=medicationItem(r);appendRecordSource(item,r,"MedicationRequest");other.appendChild(item);});
       document.getElementById("medications-active-empty").hidden = current.length > 0;
       document.getElementById("medications-history").hidden = history.length === 0;
       document.getElementById("medications-history-heading").textContent = "Other prescription records (" + history.length + ")";
@@ -640,6 +654,41 @@
       if(type==="Procedure" && r.performedAge) return "Age "+[r.performedAge.value,r.performedAge.unit||r.performedAge.code].filter(x=>x!==undefined).join(" ");
       return "Date not recorded";
     }
+
+    // Only explicit record references are linked; never infer diagnoses from dates or labs.
+    function linkedCondition(ref) {
+      const id=ref?.reference?.match(/^Condition\/([^/]+)$/)?.[1];
+      return id && (summaryData.Condition||[]).find(c=>c.id===id);
+    }
+    function recordedReference(ref) {
+      const condition=linkedCondition(ref);
+      return condition ? (conceptLabel(condition.code)||ref.display||"Condition name not recorded") : ref?.display || (ref?.reference?"Referenced; details unavailable":"");
+    }
+    function appendRecordSource(card,r,type) {
+      const details=document.createElement("details");details.className="record-source";
+      const title=document.createElement("summary");title.textContent="Record details and source";details.append(title);
+      const dl=document.createElement("dl");dl.className="record-fields";
+      const field=(label,value)=>{const group=document.createElement("div"),dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value||"Not recorded";group.append(dt,dd);dl.append(group);};
+      // meta.source identifies the recorded source URI, not necessarily the treating facility.
+      field("Record source",r.meta?.source||"Connected FHIR record; original source not specified");
+      field("Last updated",r.meta?.lastUpdated?displayClinicalDate(r.meta.lastUpdated):"");
+      if(type==="Condition"||type==="AllergyIntolerance") field("Verification",conceptLabel(r.verificationStatus));
+      if(type==="Condition"){
+        field("Onset",r.onsetDateTime?displayClinicalDate(r.onsetDateTime):r.onsetString);
+        field("Resolved / abatement date",r.abatementDateTime?displayClinicalDate(r.abatementDateTime):r.abatementString);
+        field("Recorded date",r.recordedDate?displayClinicalDate(r.recordedDate):"");
+      }
+      if(type!=="Encounter") {
+        const encounterRef=r.encounter;
+        const id=encounterRef?.reference?.match(/^Encounter\/([^/]+)$/)?.[1];
+        const encounter=id && (summaryData.Encounter||[]).find(e=>e.id===id);
+        field("Associated encounter",encounter ? "Inpatient encounter · "+historyPeriodLabel(encounter,"Encounter") : recordedReference(encounterRef));
+      }
+      if(type==="Encounter")field("Recorded facility",recordedReference(r.serviceProvider));
+      if(type==="Procedure")field("Recorded location",recordedReference(r.location));
+      details.append(dl);card.append(details);
+    }
+
     function renderPastHistory(target,type,rows) {
       if(!rows.length) return;
       const wrap=document.createElement("div");wrap.className="history-groups";
@@ -655,7 +704,7 @@
         const title=document.createElement("summary");title.textContent="View details";details.append(title);
         const dl=document.createElement("dl");
         const field=(label,value)=>{const dt=document.createElement("dt"),dd=document.createElement("dd");dt.textContent=label;dd.textContent=value||"Not recorded";dl.append(dt,dd);};
-        const ref=x=>x?.display|| (x?.reference?"Referenced; details unavailable":"");
+        const ref=recordedReference;
         if(type==="Encounter"){
           field("Admission date",r.period?.start?displayClinicalDate(r.period.start):"");
           field("End date",r.period?.end?displayClinicalDate(r.period.end):"");
@@ -671,7 +720,7 @@
           field("Body site",(r.bodySite||[]).map(conceptLabel).filter(Boolean).join("; "));
           field("Status reason",conceptLabel(r.statusReason));
         }
-        details.append(dl);card.append(details);wrap.append(card);
+        details.append(dl);card.append(details);appendRecordSource(card,r,type);wrap.append(card);
       }
       target.append(wrap);
     }
@@ -786,6 +835,7 @@
           for (const record of records) {
             const li = document.createElement("li");
             li.textContent = type === "Observation" ? summaryLine(type,record) + " · " + readableLabel(record.status) : summaryLine(type,record);
+            if(type==="Immunization") appendRecordSource(li,record,type);
             list.append(li);
           }
           history.append(label,list);
@@ -796,6 +846,7 @@
           for (const record of records) {
             const li = document.createElement("li");
             li.textContent = summaryLine(type,record);
+            appendRecordSource(li,record,type);
             list.append(li);
           }
           card.append(list);
