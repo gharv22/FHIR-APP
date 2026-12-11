@@ -617,12 +617,50 @@
         conceptLabel(contained?.code) || "Medication name not recorded";
     }
 
+    // Normalize only common strength units and dosage-form words. Preserve drug-name
+    // casing (including intentional Tall Man lettering) and the original resource.
+    function displayMedicationName(record) {
+      return medicationName(record).replace(/\b(\d+(?:\.\d+)?)\s+(MG|MCG|G|ML)\b/g,(_,n,u)=>n+" "+({MG:"mg",MCG:"mcg",G:"g",ML:"mL"}[u]))
+        .replace(/\b(oral tablet|oral capsule|oral solution|oral suspension|oral liquid|oral powder|extended release tablet|extended release capsule)\b/gi,m=>m.toLowerCase());
+    }
+
+    // A patient-initiated label search, not an exact product match or dosing recommendation.
+    // No requests are sent until the user clicks the link; never include patient identifiers.
+    function appendMedicationEducation(parent,record) {
+      const name=medicationName(record);
+      if(name==="Medication name not recorded")return;
+      const p=document.createElement("p");p.className="med-note";
+      const link=document.createElement("a");
+      const url=new URL("https://dailymed.nlm.nih.gov/dailymed/search.cfm");
+      url.searchParams.set("query",name);
+      link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
+      link.textContent="Find medication labeling on DailyMed";
+      p.append(link,document.createTextNode(" (search results; confirm the exact product). "));
+      const education=document.createElement("a");education.href="https://medlineplus.gov/druginformation.html";education.target="_blank";education.rel="noopener noreferrer";education.textContent="Patient drug information (MedlinePlus)";
+      p.append(education);parent.append(p);
+    }
+
+    function recordedFrequency(repeat) {
+      if(!Number.isFinite(repeat?.frequency)||!Number.isFinite(repeat?.period)||repeat.frequency<=0||repeat.period<=0||!repeat.periodUnit)return "";
+      const units={s:"second",min:"minute",h:"hour",d:"day",wk:"week",mo:"month",a:"year"};
+      const unit=units[repeat.periodUnit];
+      const fRange=Number.isFinite(repeat.frequencyMax)&&repeat.frequencyMax!==repeat.frequency;
+      const pRange=Number.isFinite(repeat.periodMax)&&repeat.periodMax!==repeat.period;
+      const complex=fRange||pRange||repeat.when?.length||repeat.timeOfDay?.length||repeat.dayOfWeek?.length||repeat.offset!=null||repeat.count!=null||repeat.countMax!=null||repeat.duration!=null||repeat.durationMax!=null||repeat.boundsPeriod||repeat.boundsRange||repeat.boundsDuration;
+      if(!complex&&repeat.period===1&&["d","wk","mo"].includes(repeat.periodUnit)&&[1,2,3].includes(repeat.frequency)){
+        return ({1:"Once",2:"Twice",3:"Three times"}[repeat.frequency])+" "+({d:"daily",wk:"weekly",mo:"monthly"}[repeat.periodUnit]);
+      }
+      const frequency=String(repeat.frequency)+(fRange?"–"+repeat.frequencyMax:"");
+      const period=String(repeat.period)+(pRange?"–"+repeat.periodMax:"");
+      return frequency+(repeat.frequency===1&&!fRange?" time":" times")+" per "+period+" "+(unit?unit+(repeat.period===1&&!pRange?"":"s"):repeat.periodUnit)+(complex?" (additional timing details recorded; confirm directions)":"");
+    }
+
     // Reads doseQuantity or doseRange exactly as recorded, including the unit.
     function medicationDose(doseAndRate) {
       const q = doseAndRate?.doseQuantity;
       const range = doseAndRate?.doseRange;
       const asText = v => Number.isFinite(v?.value)
-        ? [v.comparator, v.value, v.unit || v.code].filter(x => x !== undefined && x !== "").join(" ") : "";
+        ? [v.comparator, v.value, v.unit || v.code || "(unit not recorded)"].filter(x => x !== undefined && x !== "").join(" ") : "";
       if (q) return asText(q);
       if (range) return [asText(range.low), asText(range.high)].filter(Boolean).join(" to ");
       return "";
@@ -642,15 +680,9 @@
         if (timing) parts.push("Timing: " + timing);
         else {
           const repeat = d.timing?.repeat;
-          if (repeat?.frequency && repeat?.period && repeat?.periodUnit) {
-            const units = { s: "second", min: "minute", h: "hour", d: "day", wk: "week", mo: "month", a: "year" };
-            const unit = units[repeat.periodUnit] || repeat.periodUnit;
-            parts.push("Recorded frequency: " + repeat.frequency +
-              (repeat.frequencyMax && repeat.frequencyMax !== repeat.frequency ? "–" + repeat.frequencyMax : "") +
-              " time(s) per " + repeat.period +
-              (repeat.periodMax && repeat.periodMax !== repeat.period ? "–" + repeat.periodMax : "") +
-              " " + unit + "(s)");
-          }
+          const frequency=recordedFrequency(repeat);
+          if(frequency)parts.push("Recorded frequency: "+frequency);
+          else if(repeat)parts.push("Additional timing details recorded; confirm directions.");
         }
         if (d.asNeededBoolean === true || d.asNeededCodeableConcept) {
           const reason = conceptLabel(d.asNeededCodeableConcept);
@@ -665,15 +697,14 @@
     function medicationItem(record) {
       const item = document.createElement("li");
       const heading = document.createElement("h4");
-      heading.textContent = medicationName(record);
+      heading.textContent = displayMedicationName(record);
       item.appendChild(heading);
       const status = document.createElement("span");
       status.className = "med-status";
-      status.textContent = "Status: " + readableLabel(record.status);
+      status.textContent = record.status==="active" && ["order","original-order","reflex-order","filler-order","instance-order"].includes(record.intent) ? "Active prescription" : "Status: " + readableLabel(record.status);
       item.appendChild(status);
       const fields = [
         ["Directions", medicationDirections(record)],
-        ["Order type", readableLabel(record.intent)],
         ["Prescribed", formatBirthDate(record.authoredOn?.slice(0,10))]
       ];
       for (const [label, value] of fields) {
@@ -683,6 +714,7 @@
         line.append(title, document.createTextNode(value));
         item.appendChild(line);
       }
+      appendMedicationEducation(item,record);
       return item;
     }
 
@@ -786,6 +818,7 @@
       field("Record source",r.meta?.source||"Original source not available");
       field("Last updated",r.meta?.lastUpdated?displayClinicalDate(r.meta.lastUpdated):"");
       if(type==="Condition"||type==="AllergyIntolerance") field("Verification",conceptLabel(r.verificationStatus));
+      if(type==="MedicationRequest"){field("Original medication name",medicationName(r));field("Order type",readableLabel(r.intent));}
       if(type==="Condition"){
         field("Onset",r.onsetDateTime?displayClinicalDate(r.onsetDateTime):r.onsetString);
         field("Date resolved",r.abatementDateTime?displayClinicalDate(r.abatementDateTime):r.abatementString);
@@ -879,7 +912,7 @@
       const label = conceptLabel(r.code) || "Not recorded";
       if (type === "Condition") return label + " · Clinical status: " + readableLabel(conceptLabel(r.clinicalStatus)) + " · Verification: " + readableLabel(conceptLabel(r.verificationStatus));
       if (type === "Immunization") return (conceptLabel(r.vaccineCode) || "Vaccine not recorded") + " · " + readableLabel(r.status) + " · " + (displayClinicalDate(r.occurrenceDateTime || r.occurrenceString));
-      if (type === "MedicationRequest") return medicationName(r) + " · " + readableLabel(r.status) + " · " + medicationDirections(r);
+      if (type === "MedicationRequest") return displayMedicationName(r) + " · " + readableLabel(r.status) + " · " + medicationDirections(r);
       if (type === "AllergyIntolerance") return label + " · " + readableLabel(conceptLabel(r.clinicalStatus)) + " · Verification: " + readableLabel(conceptLabel(r.verificationStatus)) + " · Reactions: " + ((r.reaction || []).flatMap(x => (x.manifestation || []).map(conceptLabel)).filter(Boolean).join("; ") || "Not recorded") + " · Criticality: " + readableLabel(r.criticality);
       return observationReading(r) + " · " + displayClinicalDate(resultDate(r));
     }

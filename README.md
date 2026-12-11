@@ -75,6 +75,8 @@ Care team: `Patient.generalPractitioner` supplies primary care references; a pat
 
 Clinical safeguards: missing allergy records do not mean no known allergies; prescriptions do not establish current medication use; missing or failed requests are distinguished; routine medication documentation is hidden from the procedure view but preserved in the local export. Trends are visualizations, not clinical recommendations.
 
+Medication readability: the display normalizes common strength units and dosage-form capitalization without changing drug-name spelling or intentional Tall Man lettering. Simple recorded frequencies are expressed in plain language; missing units are explicitly identified and complex schedules are not converted to invented instructions. Original names and order intent remain available in record details. Patient-initiated DailyMed label searches use the recorded medication name, and MedlinePlus provides a general patient drug information link. These are external information sources, not product verification or dosing advice. No automatic medication lookup or patient identifiers are sent. Brand/generic terminology mapping and discrepancy reporting remain planned.
+
 ## Health summary and sharing
 
 The local JSON download assembles an IPS-inspired FHIR R4 document from the authorized sandbox record. Formal IPS conformance is not established. The separate QR demonstration uses fixed fictional data, not the signed-in patient's record: assemble a document, encrypt it in the browser, upload encrypted content to the public teaching service, generate a SMART Health Link and QR, and open it in a compatible viewer. Never use the public demo service for real data. Expiry/revocation and production security are not validated.
