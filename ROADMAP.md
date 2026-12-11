@@ -32,7 +32,7 @@ Empower patients to access, understand, manage and share their health informatio
 - [x] Routine medication documentation grouped in PR #15; visually tested
 - [ ] Simplify wording, group repeated procedures and hide routine medication documentation from clinical views while retaining original records: implemented in PR #16; sandbox testing pending
 - [ ] Significant medical events and historical clinical risks (e.g., documented AKI, sepsis, C. difficile, prior bleeding): use reviewed clinical code sets and explicit record relationships; no diagnosis inference
-- [ ] Care team, PCP, specialists, office contacts and preferred pharmacy; distinguish reported vs recorded preferences
+- [ ] Care team and preferred pharmacy: initial implementation (patient-linked general practitioner and CareTeam references, authorized provider reads, page-memory fictional pharmacy preference); sandbox testing pending. Further contact and role coverage, durable patient preferences and validated reconciliation remain planned.
 - [ ] Upcoming appointments and visit preparation, printable summary and patient questions
 - [ ] Patient record review: flag missing, incorrect or outdated information, preserve original record and label pending verification
 - [ ] Patient-contributed outside records and document review (core health equity priority; see dedicated workstream below)
