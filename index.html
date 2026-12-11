@@ -940,6 +940,9 @@
         if(recorded.length)field("Recorded dose details",recorded.join("; "));
       }
       if(type==="Condition"){
+        field("Original recorded label",conceptLabel(r.code));
+        field("Clinical status",conceptLabel(r.clinicalStatus));
+        field("Recorded categories",(r.category||[]).map(conceptLabel).filter(Boolean).join("; "));
         field("Onset",r.onsetDateTime?displayClinicalDate(r.onsetDateTime):r.onsetString);
         field("Date resolved",r.abatementDateTime?displayClinicalDate(r.abatementDateTime):r.abatementString);
         field("Recorded date",r.recordedDate?displayClinicalDate(r.recordedDate):"");
@@ -1098,7 +1101,76 @@
 
     // Builds grouped, latest-first cards and expandable histories using safe text nodes.
     // Every returned record stays available; grouping never edits the exported FHIR resources.
+    // Conservative display grouping: source category first; a small explicit label
+    // allowlist for the observed synthetic examples, not a clinical classification engine.
+    function conditionGroup(r) {
+      const label=(conceptLabel(r.code)||"").trim().toLowerCase().replace(/\s+\((finding|situation|disorder)\)$/,"");
+      const categories=(r.category||[]).flatMap(c=>c.coding||[]);
+      if(categories.some(c=>c.system==="http://terminology.hl7.org/CodeSystem/condition-category"&&c.code==="health-concern"))return "Other recorded health concerns";
+      if(["limited social contact","part-time employment","has a criminal record"].includes(label))return "Social and personal history";
+      if(label==="medication review due")return "Care reminders";
+      if(/\(finding\)$/i.test(conceptLabel(r.code)||""))return "Clinical findings";
+      const status=conceptCode(r.clinicalStatus);
+      const verification=conceptCode(r.verificationStatus);
+      if(["refuted","entered-in-error","unconfirmed","provisional","differential"].includes(verification))return "Records requiring confirmation";
+      if(["active","recurrence","relapse"].includes(status))return "Current recorded conditions";
+      if(["inactive","remission","resolved"].includes(status))return "Past medical conditions";
+      return "Other recorded health concerns";
+    }
+    function conditionIdentity(r) {
+      const coding=(r.code?.coding||[]).filter(c=>c.system&&c.code);
+      const unique=[...new Set(coding.map(c=>c.system+"|"+c.code))].sort();
+      // No grouping by text alone, no cross-system equivalence inference.
+      return unique.length?JSON.stringify(unique):null;
+    }
+    function renderConditionGroups(target,rows) {
+      const wrap=document.createElement("div");wrap.className="history-groups";
+      const groups=new Map();
+      for(const r of rows){
+        const key=conditionGroup(r);
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(r);
+      }
+      const order=["Current recorded conditions","Past medical conditions","Clinical findings","Care reminders","Social and personal history","Records requiring confirmation","Other recorded health concerns"];
+      const note=document.createElement("p");note.className="med-note";note.textContent="Grouped for easier review. Categories reflect available record information, not a new diagnosis or a judgment of clinical importance. Open a record to see its original details.";wrap.append(note);
+      for(const key of order){
+        if(!groups.has(key))continue;
+        const section=document.createElement("details");section.className="history-group";section.open=key==="Current recorded conditions";
+        const title=document.createElement("summary");title.textContent=key;section.append(title);
+        const buckets=new Map();
+        for(const r of groups.get(key)){
+          const id=conditionIdentity(r);
+          // Separate records with differing status or verification; keep every original entry.
+          const bucket=id?JSON.stringify([id,conceptCode(r.clinicalStatus),conceptCode(r.verificationStatus)]):r;
+          if(!buckets.has(bucket))buckets.set(bucket,[]);
+          buckets.get(bucket).push(r);
+        }
+        const list=document.createElement("ul");
+        for(const records of buckets.values()){
+          records.sort((a,b)=>(Date.parse(historyDate("Condition",b))||0)-(Date.parse(historyDate("Condition",a))||0));
+          const r=records[0];const li=document.createElement("li");
+          const name=conceptLabel(r.code)||"Condition name not recorded";
+          const heading=document.createElement("strong");heading.textContent=name.replace(/\s+\((disorder|finding|situation)\)$/i,"");li.append(heading);
+          const status=conceptCode(r.clinicalStatus),verification=conceptCode(r.verificationStatus);
+          const flags=[];
+          if(key!=="Current recorded conditions"||status!=="active")flags.push(status?readableLabel(status):"Status not recorded");
+          if(verification!=="confirmed")flags.push(verification?readableLabel(verification):"Verification not recorded");
+          if(flags.length){const p=document.createElement("p");p.className="med-note";p.textContent=flags.join(" · ");li.append(p);}
+          if(records.length===1)appendRecordSource(li,r,"Condition");
+          else{
+            const history=document.createElement("details");const h=document.createElement("summary");h.textContent="View recorded history ("+records.length+")";history.append(h);
+            const entries=document.createElement("ul");
+            for(const entry of records){const row=document.createElement("li");row.textContent=displayClinicalDate(historyDate("Condition",entry));appendRecordSource(row,entry,"Condition");entries.append(row);}
+            history.append(entries);li.append(history);
+          }
+          list.append(li);
+        }
+        section.append(list);wrap.append(section);
+      }
+      target.append(wrap);
+    }
     function renderGroupedRecords(target,type,rows) {
+      if(type==="Condition"){renderConditionGroups(target,rows);return;}
       const wrap = document.createElement("div");
       wrap.className = "history-groups";
       const groups = new Map();
