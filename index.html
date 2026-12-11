@@ -146,6 +146,7 @@
         <button id="history-tab" data-view="history" aria-pressed="false" type="button">Medical history</button>
         <button id="medications-tab" data-view="medications" aria-pressed="false" type="button">Medications</button>
         <button id="results-tab" data-view="results" aria-pressed="false" type="button">Results &amp; trends</button>
+        <button id="care-tab" data-view="care" aria-pressed="false" type="button">Care team</button>
         <button id="summary-tab" data-view="summary" aria-pressed="false" type="button">Health summary</button>
       </nav>
       <div id="dashboard-view">
@@ -156,6 +157,7 @@
           <button type="button" data-go="history"><strong>Medical history</strong><span>Conditions, allergies, immunizations and past care</span></button>
           <button type="button" data-go="medications"><strong>Medications</strong><span>Active and previous prescriptions</span></button>
           <button type="button" data-go="results"><strong>Results &amp; trends</strong><span>Measurements, laboratory results and graphs</span></button>
+          <button type="button" data-go="care"><strong>Care team</strong><span>Healthcare contacts and preferred pharmacy</span></button>
           <button type="button" data-go="summary"><strong>Health summary</strong><span>Review, save and demonstrate sharing</span></button>
         </div>
       </section>
@@ -222,6 +224,28 @@
         <p class="med-note">Recorded surgeries, tests and other procedures. Routine medication documentation is not shown here.</p>
         <p id="procedures-status" role="status">Loading procedures…</p>
         <div id="procedures-list"></div>
+      </section>
+      <section class="card" data-panel="care" aria-labelledby="care-heading" hidden>
+        <h2 id="care-heading">My care team</h2>
+        <p class="med-note">People and organizations recorded in your connected health record. Roles and contact details may be incomplete or outdated.</p>
+        <h3>Primary care contacts</h3>
+        <div id="primary-contacts"></div>
+        <h3>Other care team records</h3>
+        <p id="care-status" role="status">Loading care team records…</p>
+        <div id="care-list" class="history-groups"></div>
+      </section>
+      <section class="card" data-panel="care" aria-labelledby="pharmacy-heading" hidden>
+        <h2 id="pharmacy-heading">My preferred pharmacy</h2>
+        <p>Educational prototype: enter fictional information only. Your preference stays on this page until it is refreshed or closed. It is not sent to your healthcare record or included in the export.</p>
+        <form id="pharmacy-form">
+          <p><label for="pharmacy-name">Pharmacy name</label><br><input id="pharmacy-name" maxlength="120" required></p>
+          <p><label for="pharmacy-address">Location (optional)</label><br><input id="pharmacy-address" maxlength="180"></p>
+          <p><label for="pharmacy-phone">Phone (optional)</label><br><input id="pharmacy-phone" type="tel" maxlength="40"></p>
+          <button class="summary-action" type="submit">Save for this visit</button>
+          <button class="summary-action" type="button" id="pharmacy-clear">Clear preference</button>
+        </form>
+        <p id="pharmacy-status" role="status">No pharmacy preference entered.</p>
+        <div id="pharmacy-saved" class="history-groups"></div>
       </section>
       <section class="card" data-panel="home">
         <h2>Preparing for an appointment?</h2>
@@ -368,7 +392,7 @@
         return;
       }
       // Start independent reads so one failed request cannot hide another section.
-      await Promise.all([loadAllergies(client), loadMedications(client), loadObservations(client), loadExtra(client, "Condition", "conditions"), loadExtra(client, "Immunization", "immunizations"), loadPastHistory(client,"Encounter","hospitalizations"), loadPastHistory(client,"Procedure","procedures")]);
+      await Promise.all([loadAllergies(client), loadMedications(client), loadObservations(client), loadExtra(client, "Condition", "conditions"), loadExtra(client, "Immunization", "immunizations"), loadPastHistory(client,"Encounter","hospitalizations"), loadPastHistory(client,"Procedure","procedures"), loadCareTeam(client,summaryData.patient)]);
       // Re-render after all reads settle so explicitly linked conditions and encounters can resolve.
       for(const [type,prefix] of [["Condition","conditions"],["Immunization","immunizations"],["Encounter","hospitalizations"],["Procedure","procedures"]]){
         if(!Array.isArray(summaryData[type])) continue;
@@ -379,6 +403,95 @@
       if(Array.isArray(summaryData.MedicationRequest))showMedications(summaryData.MedicationRequest);
       renderSummary();
     }
+
+    // Resolve only relative, explicitly linked provider references on the same FHIR server.
+    // No broad provider searches, external URLs, or inference of specialty or PCP.
+    async function loadCareTeam(client,patient) {
+      const primary=document.getElementById("primary-contacts");
+      const target=document.getElementById("care-list");
+      const status=document.getElementById("care-status");
+      primary.replaceChildren();target.replaceChildren();
+      const cache=new Map();
+      async function resolve(ref) {
+        const key=ref?.reference;
+        if(typeof key!=="string" || !/^(Practitioner|PractitionerRole|Organization|Location)\/[A-Za-z0-9.-]{1,64}$/.test(key))return null;
+        if(!cache.has(key))cache.set(key,client.request(key).then(x=>x?.resourceType===key.split("/")[0]&&x.id===key.split("/")[1]?x:null).catch(()=>null));
+        return cache.get(key);
+      }
+      function nameOf(r) {
+        if(!r)return "";
+        if(typeof r.name==="string")return r.name;
+        if(Array.isArray(r.name)){
+          const n=r.name.find(x=>x.use==="official")||r.name[0];
+          return n?.text||[...(n?.prefix||[]),...(n?.given||[]),n?.family].filter(Boolean).join(" ");
+        }
+        return "";
+      }
+      function field(card,label,value) {
+        if(!value)return;
+        const p=document.createElement("p");p.textContent=label+": "+value;card.append(p);
+      }
+      function contacts(r) {
+        return (r?.telecom||[]).filter(x=>["phone","email","fax"].includes(x.system)&&x.value).map(x=>x.system+": "+x.value).join(" · ");
+      }
+      async function contactCard(ref,roles,period) {
+        const r=await resolve(ref);
+        const person=r?.resourceType==="PractitionerRole"?await resolve(r.practitioner):null;
+        const org=r?.resourceType==="PractitionerRole"?await resolve(r.organization):null;
+        const card=document.createElement("section");card.className="history-group";
+        const h=document.createElement("h4");h.textContent=nameOf(person)||r?.practitioner?.display||nameOf(r)||ref?.display||"Name not available";card.append(h);
+        field(card,"Recorded role",roles);
+        field(card,"Specialty",(r?.specialty||[]).map(conceptLabel).filter(Boolean).join("; "));
+        field(card,"Organization",nameOf(org)||r?.organization?.display);
+        field(card,"Office contact",contacts(r)||contacts(org));
+        field(card,"Practitioner contact (type not confirmed)",contacts(person));
+        field(card,"Participation dates",[period?.start,period?.end].filter(Boolean).map(displayClinicalDate).join(" – "));
+        field(card,"Record status",r?.active===false?"Inactive":r?.active===true?"Active":null);
+        if(!r)field(card,"Details","Additional details unavailable");
+        return card;
+      }
+      try {
+        const refs=Array.isArray(patient?.generalPractitioner)?patient.generalPractitioner:[];
+        if(!refs.length)primary.textContent="No primary care contacts found.";
+        else for(const ref of refs)primary.append(await contactCard(ref,"Recorded general practitioner / primary care organization"));
+      }catch(_){primary.textContent="Primary care contact details unavailable.";}
+      try {
+        if(!client.patient.id)throw Error("No patient context");
+        const rows=await client.request("CareTeam?"+new URLSearchParams({patient:client.patient.id}),{flat:true,pageLimit:0});
+        if(!Array.isArray(rows))throw Error("Unexpected response");
+        const teams=rows.filter(x=>x?.resourceType==="CareTeam"&&x.status!=="entered-in-error");
+        if(!teams.length){status.textContent="No care team records found.";return;}
+        for(const team of teams){
+          const group=document.createElement("section");group.className="history-group";
+          const h=document.createElement("h4");h.textContent=team.name||"Recorded care team";group.append(h);
+          field(group,"Team status",readableLabel(team.status));
+          const participants=(team.participant||[]).filter(p=>p.member);
+          if(!participants.length)field(group,"Members","No members recorded");
+          for(const p of participants)group.append(await contactCard(p.member,(p.role||[]).map(conceptLabel).filter(Boolean).join("; "),p.period));
+          target.append(group);
+        }
+        status.textContent="";
+      }catch(_){status.textContent="Care team information unavailable. The sandbox may not support this request.";}
+    }
+    // Fictional, page-memory preference only; not an EHR update or prescription destination.
+    document.getElementById("pharmacy-form").addEventListener("submit",event=>{
+      event.preventDefault();
+      const name=document.getElementById("pharmacy-name").value.trim();
+      if(!name){document.getElementById("pharmacy-status").textContent="Enter a pharmacy name.";return;}
+      const card=document.createElement("section");card.className="history-group";
+      const h=document.createElement("h4");h.textContent=name;card.append(h);
+      for(const id of ["pharmacy-address","pharmacy-phone"]){
+        const value=document.getElementById(id).value.trim();
+        if(value){const p=document.createElement("p");p.textContent=value;card.append(p);}
+      }
+      document.getElementById("pharmacy-saved").replaceChildren(card);
+      document.getElementById("pharmacy-status").textContent="Patient-entered preference · Not verified · This visit only";
+    });
+    document.getElementById("pharmacy-clear").addEventListener("click",()=>{
+      document.getElementById("pharmacy-form").reset();
+      document.getElementById("pharmacy-saved").replaceChildren();
+      document.getElementById("pharmacy-status").textContent="No pharmacy preference entered.";
+    });
 
     // Requests observation results and displays their existing loading/error states.
     async function loadObservations(client) {
@@ -934,7 +1047,7 @@
       document.querySelectorAll("[data-panel]").forEach(panel=>{panel.hidden=panel.dataset.panel!==view;});
       document.querySelectorAll(".view-nav [data-view]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.view===view)));
       if(summary) renderSummary();
-      const id=focusId||({home:"home-heading",history:"allergies-heading",medications:"medications-heading",results:"results-heading",summary:"summary-heading"}[view]);
+      const id=focusId||({home:"home-heading",history:"allergies-heading",medications:"medications-heading",results:"results-heading",care:"care-heading",summary:"summary-heading"}[view]);
       const heading=document.getElementById(id);
       if(heading){heading.tabIndex=-1;heading.focus();}
     }
