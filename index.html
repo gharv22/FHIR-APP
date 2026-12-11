@@ -45,6 +45,10 @@
     .allergy-list p { margin: .2rem 0; }
     .allergy-list .high { color: #991b1b; font-weight: 700; }
     .allergy-card { border-top: 4px solid #a16207; }
+    .med-review-form { display:grid; gap:.75rem; margin:.75rem 0; }
+    .med-review-form label { display:grid; gap:.3rem; font-weight:600; min-width:0; }
+    .med-review-form input, .med-review-form select, .med-review-form textarea { font:inherit; width:100%; box-sizing:border-box; min-width:0; padding:.55rem; border:1px solid #829b80; border-radius:.35rem; color:#343c42; background:white; }
+    .med-review-form button { justify-self:start; }
     .med-list { list-style: none; margin: 0; padding: 0; }
     .med-list li { padding: 1rem 0; border-top: 1px solid #c6d1c1; overflow-wrap: anywhere; }
     .med-list h4 { margin: 0 0 .35rem; font-size: 1.1rem; }
@@ -170,8 +174,20 @@
       <section class="card" aria-labelledby="medications-heading" data-panel="medications" hidden>
         <h2 id="medications-heading">Medications</h2>
         <p class="med-note">Prescriptions in your record may not reflect everything you currently take. Confirm doses and directions with your care team before making medication changes.</p>
-        <p class="med-note">Medication information lookups are optional and send only the recorded RxNorm medication code to the National Library of Medicine. Use fictional records only.</p>
-        <details class="history-group" id="med-review-panel"><summary>My medication concerns</summary><p class="med-note">Fictional, temporary review notes only. Nothing is sent to your care team or saved after refresh. Do not use for urgent concerns.</p><div id="med-review-list" role="status">No concerns recorded.</div></details>
+        <p class="med-note">Medication name lookups use RxNorm from the National Library of Medicine. Optional lookups send the medication code only; use fictional records. <a href="https://medlineplus.gov/druginformation.html" target="_blank" rel="noopener noreferrer">Look up medicines, herbs and supplements on MedlinePlus</a>.</p>
+        <details class="history-group" id="med-review-panel"><summary>My medication concerns</summary><p class="med-note">Fictional, temporary review notes only. Nothing is sent to your care team or saved after refresh. Do not use for urgent concerns.</p><div id="med-review-list" role="status">No concerns recorded.</div>
+          <details class="record-source"><summary>Add a missing medication</summary>
+            <form id="missing-med-form" class="med-review-form">
+              <label>Medication or supplement name<input id="missing-med-name" required maxlength="120"></label>
+              <label>Type<select id="missing-med-type"><option>Prescription</option><option>Over-the-counter</option><option>Vitamin or supplement</option><option>Other / not sure</option></select></label>
+              <label>Strength or dose (optional)<input id="missing-med-dose" maxlength="100"></label>
+              <label>How often you take it (optional)<input id="missing-med-frequency" maxlength="100"></label>
+              <label>Additional information (optional)<textarea id="missing-med-note" rows="2" maxlength="500"></textarea></label>
+              <button type="submit" class="summary-action">Add to my review list</button>
+              <p id="missing-med-status" role="status"></p>
+            </form>
+          </details>
+        </details>
         <p id="medications-status" role="status">Loading medication records…</p>
         <p id="medications-error" role="alert" class="error" hidden></p>
         <div id="medications-content" hidden>
@@ -621,8 +637,9 @@
 
     // Normalize only common strength units and dosage-form words. Preserve drug-name
     // casing (including intentional Tall Man lettering) and the original resource.
-    function displayMedicationName(record) {
-      return medicationName(record).replace(/\b(\d+(?:\.\d+)?)\s+(MG|MCG|G|ML)\b/g,(_,n,u)=>n+" "+({MG:"mg",MCG:"mcg",G:"g",ML:"mL"}[u]))
+    function displayMedicationName(record) { return formatMedicationLabel(medicationName(record)); }
+    function formatMedicationLabel(name) {
+      return name.replace(/\b(\d+(?:\.\d+)?)\s+(MG|MCG|G|ML)\b/g,(_,n,u)=>n+" "+({MG:"mg",MCG:"mcg",G:"g",ML:"mL"}[u]))
         .replace(/\b(oral tablet|oral capsule|oral solution|oral suspension|oral liquid|oral powder|extended release tablet|extended release capsule)\b/gi,m=>m.toLowerCase());
     }
 
@@ -719,22 +736,17 @@
     function appendMedicationInformation(item,record) {
       const code=medicationRxCui(record);
       const details=document.createElement("details");details.className="record-source";
-      const heading=document.createElement("summary");heading.textContent="Medication names and information";details.append(heading);
+      const heading=document.createElement("summary");heading.textContent="Generic and brand names";details.append(heading);
       if(!code){
         const p=document.createElement("p");p.textContent="A unique RxNorm code is not available for this record.";details.append(p);item.append(details);return;
       }
-      const link=document.createElement("a");
-      const url=new URL("https://connect.medlineplus.gov/application");
-      url.searchParams.set("mainSearchCriteria.v.cs","2.16.840.1.113883.6.88");url.searchParams.set("mainSearchCriteria.v.c",code);url.searchParams.set("informationRecipient.languageCode.c","en");
-      link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Find patient information for this medication (MedlinePlus Connect)";
-      const p=document.createElement("p");p.append(link);details.append(p);
       const button=document.createElement("button");button.type="button";button.className="summary-action";button.textContent="Look up generic and brand names";details.append(button);
       const output=document.createElement("div");output.setAttribute("role","status");details.append(output);
       button.addEventListener("click",async()=>{
         button.disabled=true;output.textContent="Looking up recorded medication code…";
         try{
           const x=await medicationTerminology(code);output.replaceChildren();
-          for(const value of ["Generic product: "+x.generic,...(x.branded?["Recorded branded product: "+x.product]:[]),x.brands.length?"Related branded products (not proof of dispensing or availability): "+x.brands.join("; "):"No related branded products returned."]){
+          for(const value of ["Generic: "+formatMedicationLabel(x.generic),...(x.branded?["Recorded brand: "+formatMedicationLabel(x.product)]:[]),x.brands.length?"Related brands: "+[...new Set(x.brands.map(n=>n.match(/\[([^\]]+)\]$/)?.[1]||formatMedicationLabel(n)))].join(", "):"No related brands found.",...(x.brands.length?["Related brands may not be the product dispensed."]:[])]){
             const line=document.createElement("p");line.textContent=value;output.append(line);
           }
         }catch(_){output.textContent="Medication name lookup unavailable or no unambiguous product match. Original record unchanged.";}
@@ -745,24 +757,44 @@
 
     // Page-memory review notes, isolated from the original FHIR resources and exports.
     const medicationConcerns=new Map();
+    const missingMedications=new Map();
     const medicationConcernReasons=["I no longer take this medication","My dose or directions are different","I do not recognize this medication","This appears to be a duplicate","Other concern"];
     function renderMedicationConcerns() {
       const list=document.getElementById("med-review-list");list.replaceChildren();
-      if(!medicationConcerns.size){list.textContent="No concerns recorded.";return;}
+      if(!medicationConcerns.size&&!missingMedications.size){list.textContent="No concerns or additions recorded.";return;}
       for(const [key,entry] of medicationConcerns){
         const card=document.createElement("div");card.className="history-group";
         const h=document.createElement("h4");h.textContent=entry.name;card.append(h);
         const p=document.createElement("p");p.textContent=entry.reason+(entry.note?" — "+entry.note:"")+" · Patient-reported; not verified";card.append(p);
         const remove=document.createElement("button");remove.type="button";remove.className="summary-action";remove.textContent="Remove concern";remove.addEventListener("click",()=>{medicationConcerns.delete(key);renderMedicationConcerns();});card.append(remove);list.append(card);
       }
+      appendMissingMedicationCards(list,true);
     }
+    function appendMissingMedicationCards(list,removable) {
+      for(const [key,entry] of missingMedications){
+        const card=document.createElement("div");card.className="history-group";
+        const h=document.createElement("h4");h.textContent=entry.name;card.append(h);
+        const p=document.createElement("p");p.textContent=[entry.type,entry.dose,entry.frequency,entry.note,"Patient-reported; not verified"].filter(Boolean).join(" · ");card.append(p);
+        if(removable){const button=document.createElement("button");button.type="button";button.className="summary-action";button.textContent="Remove added medication";button.addEventListener("click",()=>{missingMedications.delete(key);renderMedicationConcerns();});card.append(button);}
+        list.append(card);
+      }
+    }
+    document.getElementById("missing-med-form").addEventListener("submit",event=>{
+      event.preventDefault();
+      const value=id=>document.getElementById(id).value.trim();
+      const name=value("missing-med-name");
+      if(!name){document.getElementById("missing-med-status").textContent="Enter a medication name.";return;}
+      missingMedications.set(crypto.randomUUID(),{name,type:value("missing-med-type"),dose:value("missing-med-dose"),frequency:value("missing-med-frequency"),note:value("missing-med-note")});
+      event.target.reset();renderMedicationConcerns();
+      document.getElementById("missing-med-status").textContent="Added to your temporary review list. Not sent to your care team.";
+    });
     function appendMedicationConcern(item,record) {
       // Never combine distinct orders by medication name.
       if(!record.id)return;
       const key=record.id;
       const details=document.createElement("details");details.className="record-source";
       const heading=document.createElement("summary");heading.textContent="Is this medication information incorrect?";details.append(heading);
-      const form=document.createElement("form");
+      const form=document.createElement("form");form.className="med-review-form";
       const label=document.createElement("label");label.textContent="What needs to be reviewed? ";
       const select=document.createElement("select");select.required=true;
       for(const reason of medicationConcernReasons){const option=document.createElement("option");option.value=reason;option.textContent=reason;select.append(option);}
@@ -772,7 +804,7 @@
       const save=document.createElement("button");save.type="submit";save.className="summary-action";save.textContent="Save concern for this visit";form.append(save);
       const status=document.createElement("p");status.setAttribute("role","status");form.append(status);
       const prior=medicationConcerns.get(key);if(prior){select.value=prior.reason;note.value=prior.note;status.textContent="Concern saved in this visit's review list.";}
-      form.addEventListener("submit",event=>{event.preventDefault();medicationConcerns.set(key,{name:displayMedicationName(record),reason:select.value,note:note.value.trim()});renderMedicationConcerns();status.textContent="Concern saved for this visit only. Not sent to your care team.";});
+      form.addEventListener("submit",event=>{event.preventDefault();medicationConcerns.set(key,{name:displayMedicationName(record),reason:select.value,note:note.value.trim()});renderMedicationConcerns();status.textContent="Concern saved for this visit only. Not sent to your care team.";document.getElementById("med-review-panel").open=true;});
       details.append(form);item.append(details);
     }
 
@@ -1194,7 +1226,7 @@
         section.open=type==="AllergyIntolerance"||previousOpen.has(type);
         const heading=document.createElement("summary");
         const rowsForCount=type==="Procedure"&&Array.isArray(summaryData[type])?visibleProcedures(summaryData[type]):summaryData[type];
-        heading.textContent=title+" · "+(Array.isArray(rowsForCount)?rowsForCount.length+" records":"Unavailable / loading");
+        heading.textContent=title+(Array.isArray(rowsForCount)?"":" · Unavailable / loading");
         section.append(heading);
         const list = document.createElement("div");
         const rows = summaryData[type];
@@ -1206,6 +1238,13 @@
         else renderGroupedRecords(list, type, rows);
         section.append(list);
         preview.append(section);
+      }
+      if(medicationConcerns.size||missingMedications.size){
+        const section=document.createElement("details");section.className="summary-section";section.open=true;
+        const h=document.createElement("summary");h.textContent="My medication review notes";section.append(h);
+        const notice=document.createElement("p");notice.className="med-note";notice.textContent="Patient-reported, not verified. Temporary preview only; these notes are not included in the FHIR download or fictional QR example.";section.append(notice);
+        for(const entry of medicationConcerns.values()){const p=document.createElement("p");p.textContent=entry.name+" — "+entry.reason+(entry.note?" · "+entry.note:"");section.append(p);}
+        appendMissingMedicationCards(section,false);preview.append(section);
       }
       const ready = summarySections.every(([type]) => Array.isArray(summaryData[type]));
       const missingHistory=optionalHistorySections.filter(([type])=>!Array.isArray(summaryData[type])).map(([,title])=>title);
@@ -1367,7 +1406,7 @@
     }
 
     // Wires explicit review, consent, link copying and local clearing controls.
-    document.getElementById("share-review").addEventListener("click",() => {document.getElementById("share-review-panel").hidden=false;});
+    document.getElementById("share-review").addEventListener("click",() => {const panel=document.getElementById("share-review-panel");panel.hidden=!panel.hidden;document.getElementById("share-review").textContent=panel.hidden?"Review fictional sharing example":"Hide fictional sharing example";if(!panel.hidden)panel.scrollIntoView({block:"nearest"});});
     document.getElementById("share-consent").addEventListener("change",event => {document.getElementById("share-create").disabled=!event.target.checked;});
     document.getElementById("share-create").addEventListener("click",createDemoHealthLink);
     document.getElementById("share-copy").addEventListener("click",async () => {
