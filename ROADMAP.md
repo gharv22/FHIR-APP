@@ -26,6 +26,7 @@ Empower patients to access, understand, manage and share their health informatio
 ## Next development steps
 - [x] Clinical trends implemented; weight, HDL and blood pressure visually tested in sandbox (remaining scenarios pending)
 - [x] Navigation, persistent identity/allergy banner and summary formatting; user confirmed navigation works
+- [ ] Initial condition display organization implemented (source categories, explicit synthetic-example labels, status and exact coded grouping; testing pending). No validated clinical significance algorithm yet.
 - [ ] Clinical information prioritization: reviewed code-based rules, provider flags and patient-selected highlights; deferred
 - [x] Hospitalizations and surgical/procedural history (Encounter, Procedure): sandbox records rendered successfully; broader testing pending
 - [x] Expandable record source/verification details: visually tested in sandbox
