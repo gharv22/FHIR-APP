@@ -624,22 +624,6 @@
         .replace(/\b(oral tablet|oral capsule|oral solution|oral suspension|oral liquid|oral powder|extended release tablet|extended release capsule)\b/gi,m=>m.toLowerCase());
     }
 
-    // A patient-initiated label search, not an exact product match or dosing recommendation.
-    // No requests are sent until the user clicks the link; never include patient identifiers.
-    function appendMedicationEducation(parent,record) {
-      const name=medicationName(record);
-      if(name==="Medication name not recorded")return;
-      const p=document.createElement("p");p.className="med-note";
-      const link=document.createElement("a");
-      const url=new URL("https://dailymed.nlm.nih.gov/dailymed/search.cfm");
-      url.searchParams.set("query",name);
-      link.href=url.href;link.target="_blank";link.rel="noopener noreferrer";
-      link.textContent="Find medication labeling on DailyMed";
-      p.append(link,document.createTextNode(" (search results; confirm the exact product). "));
-      const education=document.createElement("a");education.href="https://medlineplus.gov/druginformation.html";education.target="_blank";education.rel="noopener noreferrer";education.textContent="Patient drug information (MedlinePlus)";
-      p.append(education);parent.append(p);
-    }
-
     function recordedFrequency(repeat) {
       if(!Number.isFinite(repeat?.frequency)||!Number.isFinite(repeat?.period)||repeat.frequency<=0||repeat.period<=0||!repeat.periodUnit)return "";
       const units={s:"second",min:"minute",h:"hour",d:"day",wk:"week",mo:"month",a:"year"};
@@ -656,13 +640,17 @@
     }
 
     // Reads doseQuantity or doseRange exactly as recorded, including the unit.
-    function medicationDose(doseAndRate) {
+    function medicationDose(doseAndRate, includeIncomplete = false) {
       const q = doseAndRate?.doseQuantity;
       const range = doseAndRate?.doseRange;
-      const asText = v => Number.isFinite(v?.value)
+      const asText = v => Number.isFinite(v?.value) && (includeIncomplete || v.unit || v.code)
         ? [v.comparator, v.value, v.unit || v.code || "(unit not recorded)"].filter(x => x !== undefined && x !== "").join(" ") : "";
       if (q) return asText(q);
-      if (range) return [asText(range.low), asText(range.high)].filter(Boolean).join(" to ");
+      if (range) {
+        const low=asText(range.low), high=asText(range.high);
+        if(!includeIncomplete && (!low || !high)) return "";
+        return [low,high].filter(Boolean).join(" to ");
+      }
       return "";
     }
 
@@ -672,8 +660,11 @@
       return (record.dosageInstruction || []).map(d => {
         if (d.text) return d.text;
         const parts = [];
-        const doses = (d.doseAndRate || []).map(medicationDose).filter(Boolean);
-        if (doses.length) parts.push("Dose: " + doses.join("; "));
+        const recordedDoses=d.doseAndRate||[];
+        const doseEntries=recordedDoses.filter(x=>x.doseQuantity||x.doseRange);
+        const doses=doseEntries.map(x=>medicationDose(x)).filter(Boolean);
+        if (doses.length && doses.length===doseEntries.length) parts.push("Dose: " + doses.join("; "));
+        else if(doseEntries.length) parts.push("Confirm dose with your care team");
         const route = conceptLabel(d.route);
         if (route) parts.push("Route: " + route);
         const timing = conceptLabel(d.timing?.code);
@@ -681,7 +672,7 @@
         else {
           const repeat = d.timing?.repeat;
           const frequency=recordedFrequency(repeat);
-          if(frequency)parts.push("Recorded frequency: "+frequency);
+          if(frequency)parts.push("Frequency: "+frequency);
           else if(repeat)parts.push("Additional timing details recorded; confirm directions.");
         }
         if (d.asNeededBoolean === true || d.asNeededCodeableConcept) {
@@ -714,7 +705,6 @@
         line.append(title, document.createTextNode(value));
         item.appendChild(line);
       }
-      appendMedicationEducation(item,record);
       return item;
     }
 
@@ -818,7 +808,11 @@
       field("Record source",r.meta?.source||"Original source not available");
       field("Last updated",r.meta?.lastUpdated?displayClinicalDate(r.meta.lastUpdated):"");
       if(type==="Condition"||type==="AllergyIntolerance") field("Verification",conceptLabel(r.verificationStatus));
-      if(type==="MedicationRequest"){field("Original medication name",medicationName(r));field("Order type",readableLabel(r.intent));}
+      if(type==="MedicationRequest"){
+        field("Original medication name",medicationName(r));field("Order type",readableLabel(r.intent));
+        const recorded=(r.dosageInstruction||[]).flatMap(d=>(d.doseAndRate||[]).map(x=>medicationDose(x,true))).filter(Boolean);
+        if(recorded.length)field("Recorded dose details",recorded.join("; "));
+      }
       if(type==="Condition"){
         field("Onset",r.onsetDateTime?displayClinicalDate(r.onsetDateTime):r.onsetString);
         field("Date resolved",r.abatementDateTime?displayClinicalDate(r.abatementDateTime):r.abatementString);
