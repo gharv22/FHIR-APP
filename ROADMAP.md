@@ -37,7 +37,9 @@ Empower patients to access, understand, manage and share their health informatio
 - [ ] Patient record review: flag missing, incorrect or outdated information, preserve original record and label pending verification
 - [ ] Patient-contributed outside records and document review (core health equity priority; see dedicated workstream below)
 - [ ] Community resource navigation and access to care (core health equity priority; see dedicated workstream below)
-- [ ] Medication reconciliation including OTC and patient-reported medicines
+- [ ] Medication display readability and patient-initiated education links: initial implementation; sandbox testing pending
+- [ ] RxNorm-based brand/generic mapping with exact product/strength/form checks, preserving source label and distinguishing possible brands from actual prescribed/dispensed product
+- [ ] Patient-reported medication discrepancies: temporary review prototype, no EHR writes; later clinical reconciliation including OTC and patient-reported medicines
 - [ ] Preventive care and vaccine decision support: versioned, reviewed CDC/ACIP rules, uncertainty, eligibility, guideline maintenance
 - [ ] Pediatric growth charts with validated age/sex reference data; adult height remains historical record
 - [ ] Multi-organization connections with identity matching, deduplication, provenance and authorized access
