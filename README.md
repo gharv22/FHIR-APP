@@ -1,31 +1,88 @@
-# SMART Patient App
+# My Health Record
 
-A patient-facing SMART on FHIR app for GitHub Pages. The patient opens the app, signs in against the SMART Health IT R4 sandbox, and the app reads their Patient resource.
+A patient-facing SMART on FHIR R4 educational prototype for patients, particularly people experiencing fragmented care and barriers to access in rural and medically underserved communities. It organizes authorized synthetic health records into a readable dashboard, medical history, medication list, trends and portable health summary. Not for clinical use.
 
-## Files
+## Launch the application
 
-| File | Purpose |
+1. Open the [patient standalone launcher](https://gharv22.github.io/FHIR-APP/launch.html).
+2. In the SMART Health IT R4 sandbox, select a fictional patient and complete sign-in/authorization if prompted.
+3. The browser returns to `index.html`. Review the patient identity and browse the dashboard.
+4. Select Care team to review recorded contacts or try the fictional preferred pharmacy field. Use Sign out and sign in again after scope changes.
+
+[App home](https://gharv22.github.io/FHIR-APP/) · [Hosting health check](https://gharv22.github.io/FHIR-APP/health.html) · [Source repository](https://github.com/gharv22/FHIR-APP)
+
+These are the expected GitHub Pages project URLs. Independent launch testing of this revision is pending. Use synthetic data only. The app depends on the SMART Health IT sandbox and the fhir-client CDN; sharing also depends on the separate demo hosting service and viewer. If sign-in fails, retry in a fresh browser session. For an outage, record the server name, time and error (without tokens).
+
+## Architecture and SMART settings
+
+Static HTML, CSS and JavaScript on GitHub Pages, with fhir-client 3.0.1. No custom backend. `launch.html` initiates authorization; `index.html` completes authorization and presents the record.
+
+| Setting | Implementation |
 | --- | --- |
-| `index.html` | App home and OAuth redirect target. Calls `FHIR.oauth2.ready()` and shows name, gender, birth date, and age. |
-| `launch.html` | Patient standalone launch. Calls `FHIR.oauth2.authorize()`. |
-| `health.html` | Static hosting smoke check. |
-| `.nojekyll` | Serves the files as-is on GitHub Pages. |
-| `README.md` | Publishing instructions and how to sign in. |
+| Launch mode | Patient standalone; sandbox launch option 3. The sandbox supplies patient context. |
+| Issuer | SMART Health IT R4 simulated FHIR base URL, constructed from URL-safe encoded launch options. The client discovers authorization endpoints using the server's SMART configuration. |
+| Client ID | `my_web_app`, a public sandbox client identifier, not a secret or access token. |
+| Redirect URI | `index.html`, resolved to the app's full return URL; must match the authorized client configuration. |
+| `FHIR.oauth2.authorize()` | Runs in launch.html and starts browser authorization. |
+| `FHIR.oauth2.ready()` | Runs in index.html; completes the authorization code exchange or restores the session, then passes the authorized client to loadRecord. |
 
-## Publish and verify
+Requested permissions are not guaranteed grants. Clinical data requests are read-only and patient-specific. Provider directory requests use user-level read scopes because the referenced resources are not patient-compartment clinical records; the implementation reads only explicit relative references, not broad searches. No client secret is embedded.
 
-1. Put these files, including `.nojekyll`, at the root of a GitHub project repository and push them to `main`.
-2. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/(root)**. Save.
-3. After deployment, open `launch.html`. The SMART sandbox asks you to sign in as a patient. After you approve access, the app opens `index.html` and shows that patient's name, gender, birth date, and age.
-
-| Page | Default GitHub Pages URL |
+| Requested scope | Use |
 | --- | --- |
-| App, after sign-in | `https://<owner>.github.io/<repo>/` |
-| Health check | `https://<owner>.github.io/<repo>/health.html` |
-| Patient sign-in | `https://<owner>.github.io/<repo>/launch.html` |
+| launch/patient | Obtain patient context |
+| openid, fhirUser | Request identity information |
+| patient/Patient.read | Demographics and recorded primary care references |
+| patient/Observation.read | Selected vitals, lab results and trends |
+| patient/AllergyIntolerance.read | Allergies and reactions |
+| patient/MedicationRequest.read | Prescription records, not proof of current use |
+| patient/Condition.read | Medical conditions |
+| patient/Immunization.read | Immunization history |
+| patient/Encounter.read | Documented inpatient encounters |
+| patient/Procedure.read | Procedures, grouped for readability |
+| patient/CareTeam.read | Recorded care teams |
+| user/Practitioner.read | Explicitly referenced practitioner details |
+| user/PractitionerRole.read | Explicitly referenced roles and specialties |
+| user/Organization.read | Explicitly referenced organizations |
+| user/Location.read | Explicitly referenced locations |
 
-These URLs assume a project site with the default domain. A repository named `<owner>.github.io` publishes at `https://<owner>.github.io/`, with the file paths directly under that root. [GitHub Pages setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+## Workflow
 
-## Patient sign-in
+```mermaid
+sequenceDiagram
+    actor Patient
+    participant App as Browser app
+    participant FHIR as FHIR sandbox
+    participant Auth as Authorization server
+    Patient->>App: Open standalone launch
+    App->>FHIR: Discover SMART settings at issuer
+    FHIR-->>App: Authorization and token endpoints
+    App->>Auth: authorize — client ID, scopes, redirect URI
+    Patient->>Auth: Select synthetic patient and approve access
+    Auth-->>App: Return authorization code to index.html
+    App->>Auth: ready — exchange code for token
+    Auth-->>App: Access token and patient context
+    App->>FHIR: Authorized patient read and resource requests
+    FHIR-->>App: FHIR resources
+    App-->>Patient: Organized health record
+```
 
-`launch.html` starts a standalone launch at the [SMART Health IT R4 sandbox](https://launch.smarthealthit.org/). The scope is `launch/patient openid fhirUser patient/Patient.read`, so the sandbox asks which patient is signing in and the app can read that Patient resource. The sandbox sends the browser back to `index.html`, and `FHIR.oauth2.ready()` exchanges the authorization code for an access token. [HL7 SMART App Launch](https://hl7.org/fhir/smart-app-launch/app-launch.html)
+## Implementation and contributions
+
+The starter app displayed basic demographics. This project expands it with clinical history, allergies, prescription records, results/trends, navigation, source details, procedure grouping, local FHIR summary export, fictional SMART Health Link sharing, and an initial care team/pharmacy view. Clinical requirements, design decisions and sandbox testing were directed by the student with AI-assisted programming.
+
+Care team: `Patient.generalPractitioner` supplies primary care references; a patient-specific CareTeam search supplies recorded participants. The app attempts to resolve explicit same-server relative references only, shows roles as recorded, and marks unavailable details rather than guessing. It does not infer a preferred pharmacy from a prescription. The fictional pharmacy form is a page-memory prototype: no persistence, FHIR write, transmission or export. Care team and pharmacy are not yet included in the summary export.
+
+Clinical safeguards: missing allergy records do not mean no known allergies; prescriptions do not establish current medication use; missing or failed requests are distinguished; routine medication documentation is hidden from the procedure view but preserved in the local export. Trends are visualizations, not clinical recommendations.
+
+## Health summary and sharing
+
+The local JSON download assembles an IPS-inspired FHIR R4 document from the authorized sandbox record. Formal IPS conformance is not established. The separate QR demonstration uses fixed fictional data, not the signed-in patient's record: assemble a document, encrypt it in the browser, upload encrypted content to the public teaching service, generate a SMART Health Link and QR, and open it in a compatible viewer. Never use the public demo service for real data. Expiry/revocation and production security are not validated.
+
+## Limitations and future work
+
+Care team resource support and newly requested provider scopes must be tested in the sandbox. References may be incomplete, permissions denied or resources unavailable. The application is read-only; patient-entered preferences are simulated. Appointments, patient-contributed documents, medication reconciliation, community resource navigation and production security are future work. See [ROADMAP.md](ROADMAP.md).
+
+## Acknowledgments and references
+
+Based on the HL7 Break the Code starter application and SMART Health IT sandbox. AI-assisted development; the student is responsible for reviewing, testing and explaining implementation. [SMART App Launch](https://hl7.org/fhir/smart-app-launch/) · [FHIR R4](https://hl7.org/fhir/R4/) · [GitHub Pages](https://docs.github.com/en/pages).
