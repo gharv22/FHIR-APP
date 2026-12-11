@@ -40,8 +40,8 @@ Empower patients to access, understand, manage and share their health informatio
 - [ ] Community resource navigation and access to care (core health equity priority; see dedicated workstream below)
 - [ ] Medication display readability: tested initial formatting; simplify incomplete doses and remove non-targeted education links pending validation of revised display
 - [ ] Medication-specific education links using validated terminology mapping; avoid generic landing pages and unsuccessful label searches
-- [ ] RxNorm-based brand/generic mapping with exact product/strength/form checks, preserving source label and distinguishing possible brands from actual prescribed/dispensed product
-- [ ] Patient-reported medication discrepancies: temporary review prototype, no EHR writes; later clinical reconciliation including OTC and patient-reported medicines
+- [ ] Initial optional RxNorm lookup implemented; sandbox testing pending. RxNorm-based brand/generic mapping with exact product/strength/form checks, preserving source label and distinguishing possible brands from actual prescribed/dispensed product
+- [ ] Patient-reported medication discrepancies: initial page-memory review prototype implemented; sandbox testing pending; temporary review prototype, no EHR writes; later clinical reconciliation including OTC and patient-reported medicines
 - [ ] Preventive care and vaccine decision support: versioned, reviewed CDC/ACIP rules, uncertainty, eligibility, guideline maintenance
 - [ ] Pediatric growth charts with validated age/sex reference data; adult height remains historical record
 - [ ] Multi-organization connections with identity matching, deduplication, provenance and authorized access
