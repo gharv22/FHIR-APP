@@ -34,10 +34,12 @@ Empower patients to access, understand, manage and share their health informatio
 - [ ] Significant medical events and historical clinical risks (e.g., documented AKI, sepsis, C. difficile, prior bleeding): use reviewed clinical code sets and explicit record relationships; no diagnosis inference
 - [ ] Care team and preferred pharmacy: initial implementation (patient-linked general practitioner and CareTeam references, authorized provider reads, page-memory fictional pharmacy preference); sandbox testing pending. Further contact and role coverage, durable patient preferences and validated reconciliation remain planned.
 - [ ] Upcoming appointments and visit preparation, printable summary and patient questions
+- [ ] Patient-centered customizable visit summary: remove raw record counts; prioritize active conditions, prescriptions and recent valid measurements while preserving full history; appointment templates, optional record selection and clear selected-view labeling; validate before changing FHIR export or SMART Health Link sharing
 - [ ] Patient record review: flag missing, incorrect or outdated information, preserve original record and label pending verification
 - [ ] Patient-contributed outside records and document review (core health equity priority; see dedicated workstream below)
 - [ ] Community resource navigation and access to care (core health equity priority; see dedicated workstream below)
-- [ ] Medication display readability and patient-initiated education links: initial implementation; sandbox testing pending
+- [ ] Medication display readability: tested initial formatting; simplify incomplete doses and remove non-targeted education links pending validation of revised display
+- [ ] Medication-specific education links using validated terminology mapping; avoid generic landing pages and unsuccessful label searches
 - [ ] RxNorm-based brand/generic mapping with exact product/strength/form checks, preserving source label and distinguishing possible brands from actual prescribed/dispensed product
 - [ ] Patient-reported medication discrepancies: temporary review prototype, no EHR writes; later clinical reconciliation including OTC and patient-reported medicines
 - [ ] Preventive care and vaccine decision support: versioned, reviewed CDC/ACIP rules, uncertainty, eligibility, guideline maintenance
