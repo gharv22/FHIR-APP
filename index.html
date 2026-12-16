@@ -104,6 +104,10 @@
     .home-links span { display:block; font-size:.9rem; color:#424b42; margin-top:.25rem; }
     #visit-summary-options { display:grid; gap:.45rem; border:0; padding:.5rem 0; }
     #visit-summary-type { font:inherit; max-width:100%; padding:.4rem; margin:.5rem; }
+    .visit-result-date { color:#365344; font-size:.95rem; margin:.85rem 0 .35rem; }
+    .visit-result-list { margin:.25rem 0 .75rem; }
+    .visit-result-list > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.25rem .8rem; }
+    .visit-result-list dd { margin:0; font-weight:600; }
     .summary-section { border:1px solid #c6d1c1; border-radius:.65rem; padding:.8rem 1rem; margin:.75rem 0; }
     .summary-section > summary { color:#343c42; font-weight:650; cursor:pointer; padding:.25rem 0; }
     .summary-section > summary:focus-visible { outline:3px solid #365344; outline-offset:3px; }
@@ -310,7 +314,7 @@
             <label><input type="checkbox" value="Condition" checked> Medical conditions</label>
             <label><input type="checkbox" value="MedicationRequest" checked> Active prescriptions</label>
             <label><input type="checkbox" value="Review" checked> Medication concerns and additions</label>
-            <label><input type="checkbox" value="Observation" checked> Latest measurements</label>
+            <label><input type="checkbox" value="Observation" checked> Latest vitals and laboratory results</label>
             <label><input type="checkbox" value="Encounter" checked> Hospitalizations</label>
             <label><input type="checkbox" value="Procedure" checked> Surgeries and procedures</label>
             <label><input type="checkbox" value="Immunization" checked> Immunizations</label>
@@ -1373,9 +1377,9 @@
     });
     function conciseObservations(target,rows){
       // Compare only finalized, dated numeric measurements of the same known LOINC code.
-      const valid=rows.filter(r=>["final","amended","corrected"].includes(r.status)&&r.effectiveDateTime&&Number.isFinite(Date.parse(r.effectiveDateTime)));
-      const list=document.createElement("ul");
-      const add=(label,value,date)=>{const li=document.createElement("li");li.textContent=label+": "+value+(date?" · "+displayClinicalDate(date):"");list.append(li);};
+      const valid=rows.filter(r=>["final","amended","corrected"].includes(r.status)&&/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(r.effectiveDateTime||"")&&Number.isFinite(Date.parse(r.effectiveDateTime)));
+      const groups=new Map([["Vitals and measurements",new Map()],["Laboratory results",new Map()]]);
+      const add=(label,value,date)=>{const kind=["HDL cholesterol","LDL cholesterol"].includes(label)?"Laboratory results":"Vitals and measurements";const dates=groups.get(kind);const day=date.slice(0,10);if(!dates.has(day))dates.set(day,[]);dates.get(day).push({label,value});};
       for(const [code,label,decimals] of [["8302-2","Height",1],["29463-7","Weight",1],["39156-5","BMI",1],["2085-9","HDL cholesterol",0],["13457-7","LDL cholesterol",0],["8480-6","Systolic blood pressure",0],["8462-4","Diastolic blood pressure",0]]){
         // Include individual BP readings (including panel components), without pairing unrelated values.
         const candidates=[];
@@ -1391,8 +1395,19 @@
         const q=quantity({valueQuantity:latest.q});const display=quantityText(q,decimals);
         add(label,display.value+" "+(pressureUnit(q)==="mmHg"?"mmHg":display.unit),latest.date);
       }
-      if(list.children.length)target.append(list);else target.textContent="No finalized, dated measurements with recorded units found.";
-      const p=document.createElement("p");p.className="med-note";p.textContent="Latest available measurements, not necessarily recent. Blood pressure components may be from different dates; review full results for paired readings.";target.append(p);
+      for(const [kind,dates] of groups){
+        const card=document.createElement("section");card.className="history-group";
+        const h=document.createElement("h4");h.textContent=kind;card.append(h);
+        if(!dates.size){const p=document.createElement("p");p.textContent="No supported finalized, dated results with recorded units found.";card.append(p);}
+        for(const [day,entries] of [...dates].sort((a,b)=>b[0].localeCompare(a[0]))){
+          const heading=document.createElement("h5");heading.className="visit-result-date";heading.textContent=displayClinicalDate(day);card.append(heading);
+          const dl=document.createElement("dl");dl.className="record-fields visit-result-list";
+          for(const entry of entries){const row=document.createElement("div");const dt=document.createElement("dt");const dd=document.createElement("dd");dt.textContent=entry.label;dd.textContent=entry.value;row.append(dt,dd);dl.append(row);}
+          card.append(dl);
+        }
+        target.append(card);
+      }
+      const p=document.createElement("p");p.className="med-note";p.textContent="Latest available value per supported measurement, not necessarily recent. Blood pressure components are shown separately; a shared date alone does not establish a paired reading. Review full results for other measurements.";target.append(p);
     }
     function conciseImmunizations(target,rows){
       const groups=new Map();
@@ -1415,7 +1430,7 @@
       const displayOrder=["AllergyIntolerance","MedicationRequest","Review","Condition","Observation","Immunization","Encounter","Procedure"];
       for(const type of displayOrder){
         if(!selected.has(type))continue;
-        const titles={AllergyIntolerance:"Allergies",MedicationRequest:"Active prescriptions",Review:"My medication review notes",Condition:"Medical conditions",Observation:"Latest available measurements",Immunization:"Immunizations",Encounter:"Hospitalizations",Procedure:"Surgeries and procedures"};
+        const titles={AllergyIntolerance:"Allergies",MedicationRequest:"Active prescriptions",Review:"My medication review notes",Condition:"Medical conditions",Observation:"Latest vitals and laboratory results",Immunization:"Immunizations",Encounter:"Hospitalizations",Procedure:"Surgeries and procedures"};
         const section=document.createElement("details");section.className="summary-section";section.dataset.summaryType=type;
         section.open=["AllergyIntolerance","MedicationRequest","Review"].includes(type)||previousOpen.has(type);
         const heading=document.createElement("summary");heading.textContent=titles[type];section.append(heading);
