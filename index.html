@@ -1299,7 +1299,7 @@
     document.getElementById("banner-allergy-link").addEventListener("click",()=>switchView("history","allergies-heading"));
 
     // Shows exactly the sections available for local export; failed requests are not empty records.
-    const visitPresets={primary:["Condition","MedicationRequest","Review","Observation","Encounter","Procedure","Immunization"],specialty:["Condition","MedicationRequest","Review","Observation","Encounter","Procedure"],pharmacy:["Condition","MedicationRequest","Review","Observation"],custom:[]};
+    const visitPresets={primary:["Condition","MedicationRequest","Review","Observation","Encounter","Procedure","Immunization"],specialty:["Condition","MedicationRequest","Review","Observation","Encounter","Procedure"],pharmacy:["Condition","MedicationRequest","Review","Observation","Immunization"],custom:[]};
     const visitOptions=()=>[...document.querySelectorAll("#visit-summary-options input")];
     document.getElementById("visit-summary-type").addEventListener("change",event=>{
       const preset=visitPresets[event.target.value]||[];
