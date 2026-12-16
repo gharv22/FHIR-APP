@@ -94,3 +94,7 @@ Care team resource support and newly requested provider scopes must be tested in
 ## Acknowledgments and references
 
 Based on the HL7 Break the Code starter application and SMART Health IT sandbox. AI-assisted development; the student is responsible for reviewing, testing and explaining implementation. [SMART App Launch](https://hl7.org/fhir/smart-app-launch/) · [FHIR R4](https://hl7.org/fhir/R4/) · [GitHub Pages](https://docs.github.com/en/pages).
+
+### Patient allergy review
+
+Patients can record whether the displayed allergies look correct, report no known allergies, indicate changes or uncertainty, and add a substance and reaction. These page-memory notes appear separately in the allergy banner, history and visit preview, never override existing alerts or clinical verification, and are not exported or transmitted. Missing source records are not evidence of no allergies. Synthetic data only; browser testing pending.
