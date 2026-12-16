@@ -98,3 +98,7 @@ Based on the HL7 Break the Code starter application and SMART Health IT sandbox.
 ### Patient allergy review
 
 Patients can record whether the displayed allergies look correct, report no known allergies, indicate changes or uncertainty, and add a substance and reaction. These page-memory notes appear separately in the allergy banner, history and visit preview, never override existing alerts or clinical verification, and are not exported or transmitted. Missing source records are not evidence of no allergies. Synthetic data only; browser testing pending.
+
+### Patient-friendly review and temporary contributions
+
+The interface uses concise language and a shared prototype notice while retaining medication safety, allergy discrepancy, export and public demo sharing warnings. Patients can add, edit or remove temporary notes in medical conditions, immunizations, hospitalizations, procedures, vitals, labs, care contacts and visit questions. These are separate free-text patient-reported entries, not structured FHIR updates; they remain in page memory and appear in relevant selected summary sections. Care team and pharmacy are optional visit preview categories. The full FHIR export and fixed fictional QR payload remain unchanged. No data reconciliation or persistent storage is implemented. Browser testing pending.
