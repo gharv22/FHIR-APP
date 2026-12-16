@@ -79,3 +79,11 @@ Goal: help patients in rural, urban and suburban underserved communities find pr
 
 ## Release guardrails
 No real patient data on public demo hosting. No clinical recommendations from trends alone. No extra FHIR scopes until needed and reviewed. Distinguish absent data from unavailable records. Test with synthetic patients before merging. Seek clinical and patient usability feedback before clinical deployment.
+
+## Post-course development: data integration and security
+
+- [ ] Separate source clinical records, patient contributions and imported documents; preserve provenance, timestamps, original values and verification status.
+- [ ] Define structured patient-entry schemas, terminology and unit mapping, chronology, duplicate detection and conflict review. Do not silently merge or overwrite records; validate reconciliation with patients and clinicians.
+- [ ] Integrate multiple authorized sources with completeness, error, pagination and data-quality checks; test outside-record import and patient-confirmed extraction before real data.
+- [ ] Design production privacy and security architecture: threat modeling, least privilege, secure authentication and token handling, encrypted storage/transmission, access controls, consent, audit trails, retention/deletion, secure upload processing and incident response.
+- [ ] Validate selective sharing, expiration and revocation; assess applicable privacy/regulatory obligations and conduct independent security testing before use with real patient data.
