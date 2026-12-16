@@ -102,6 +102,8 @@
     .home-links { display:grid; gap:.75rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); }
     .home-links button { display:block; text-align:left; font:inherit; color:#343c42; background:#f8faf7; border:1px solid #c6d1c1; border-radius:.65rem; padding:1rem; cursor:pointer; }
     .home-links span { display:block; font-size:.9rem; color:#424b42; margin-top:.25rem; }
+    #visit-summary-options { display:grid; gap:.45rem; border:0; padding:.5rem 0; }
+    #visit-summary-type { font:inherit; max-width:100%; padding:.4rem; margin:.5rem; }
     .summary-section { border:1px solid #c6d1c1; border-radius:.65rem; padding:.8rem 1rem; margin:.75rem 0; }
     .summary-section > summary { color:#343c42; font-weight:650; cursor:pointer; padding:.25rem 0; }
     .summary-section > summary:focus-visible { outline:3px solid #365344; outline-offset:3px; }
@@ -275,11 +277,26 @@
         <h2 id="summary-heading" tabindex="-1">My health summary</h2>
         <p class="med-note">Educational prototype · Review the information before sharing. Prescription records do not confirm current medication use. Confirm doses and directions with your care team.</p>
         <p id="summary-status" role="status">Loading health information…</p>
-        <p class="med-note">Expand each section to review your records. Only information available from connected healthcare records is shown. The download also retains routine procedure documentation that is not shown here.</p>
+        <p class="med-note">A selected view of available records for visit preparation, not a complete medical history or a verified medication list. Review other records in Medical history, Medications and Results &amp; trends.</p>
+        <div class="history-group">
+          <label for="visit-summary-type"><strong>Prepare for my visit</strong></label>
+          <select id="visit-summary-type"><option value="primary">Primary care</option><option value="specialty">Specialty care</option><option value="pharmacy">Pharmacy</option><option value="custom">Custom</option></select>
+          <p class="med-note">Templates are starting points, not clinical recommendations. Identity and allergies stay visible. Choose the other sections you want to review.</p>
+          <fieldset id="visit-summary-options"><legend>Include in my preview</legend>
+            <label><input type="checkbox" value="Condition" checked> Medical conditions</label>
+            <label><input type="checkbox" value="MedicationRequest" checked> Active prescriptions</label>
+            <label><input type="checkbox" value="Review" checked> Medication concerns and additions</label>
+            <label><input type="checkbox" value="Observation" checked> Latest measurements</label>
+            <label><input type="checkbox" value="Encounter" checked> Hospitalizations</label>
+            <label><input type="checkbox" value="Procedure" checked> Surgeries and procedures</label>
+            <label><input type="checkbox" value="Immunization" checked> Immunizations</label>
+          </fieldset>
+          <p class="med-note">Selections change the on-screen preview only, not the full FHIR download or fictional QR demonstration.</p>
+        </div>
         <div id="summary-preview"></div>
         <h3 class="subheading">Save your health summary</h3>
-        <button class="summary-action" type="button" id="export-summary" disabled>Save FHIR summary (JSON)</button>
-        <p class="med-note">This is a local download, not an upload. The document is an IPS-inspired FHIR R4 prototype, not a validated IPS.</p>
+        <button class="summary-action" type="button" id="export-summary" disabled>Save full retrieved FHIR summary (JSON)</button>
+        <p class="med-note">This local download includes all retrieved summary resources, including history and sensitive records not selected in the preview. Patient-entered notes are not included. Review before sharing. IPS-inspired FHIR R4 prototype, not a validated IPS.</p>
         <section class="share-panel" aria-labelledby="share-heading">
           <h3 id="share-heading">Share a health summary · demonstration</h3>
           <p>Practice sharing with a separate fictional patient. Your signed-in patient's record is never sent to the public demo server by this feature.</p>
@@ -1282,41 +1299,85 @@
     document.getElementById("banner-allergy-link").addEventListener("click",()=>switchView("history","allergies-heading"));
 
     // Shows exactly the sections available for local export; failed requests are not empty records.
+    const visitPresets={primary:["Condition","MedicationRequest","Review","Observation","Encounter","Procedure","Immunization"],specialty:["Condition","MedicationRequest","Review","Observation","Encounter","Procedure"],pharmacy:["Condition","MedicationRequest","Review","Observation"],custom:[]};
+    const visitOptions=()=>[...document.querySelectorAll("#visit-summary-options input")];
+    document.getElementById("visit-summary-type").addEventListener("change",event=>{
+      const preset=visitPresets[event.target.value]||[];
+      visitOptions().forEach(input=>input.checked=preset.includes(input.value));
+      renderSummary();
+    });
+    document.getElementById("visit-summary-options").addEventListener("change",()=>{
+      document.getElementById("visit-summary-type").value="custom";
+      renderSummary();
+    });
+    function conciseObservations(target,rows){
+      // Compare only finalized, dated numeric measurements of the same known LOINC code.
+      const valid=rows.filter(r=>["final","amended","corrected"].includes(r.status)&&r.effectiveDateTime&&Number.isFinite(Date.parse(r.effectiveDateTime)));
+      const list=document.createElement("ul");
+      const add=(label,value,date)=>{const li=document.createElement("li");li.textContent=label+": "+value+(date?" · "+displayClinicalDate(date):"");list.append(li);};
+      for(const [code,label,decimals] of [["8302-2","Height",1],["29463-7","Weight",1],["39156-5","BMI",1],["2085-9","HDL cholesterol",0],["13457-7","LDL cholesterol",0],["8480-6","Systolic blood pressure",0],["8462-4","Diastolic blood pressure",0]]){
+        // Include individual BP readings (including panel components), without pairing unrelated values.
+        const candidates=[];
+        for(const r of valid){
+          const items=hasCode(r,code)?[r]:(["8480-6","8462-4"].includes(code)&&(hasCode(r,"85354-9")||hasCode(r,"55284-4"))?(r.component||[]).filter(c=>hasCode(c,code)):[]);
+          for(const item of items){const q=item.valueQuantity;if(Number.isFinite(q?.value)&&!q.comparator&&(q.unit||q.code))candidates.push({q,date:r.effectiveDateTime});}
+        }
+        candidates.sort((a,b)=>Date.parse(b.date)-Date.parse(a.date));
+        if(!candidates.length)continue;
+        const latest=candidates[0];
+        const render=q=>[q.value,pressureUnit(q),q.system||""].join("|");
+        if(new Set(candidates.filter(x=>Date.parse(x.date)===Date.parse(latest.date)).map(x=>render(x.q))).size>1){add(label,"Conflicting latest results; review full history",latest.date);continue;}
+        const q=quantity({valueQuantity:latest.q});const display=quantityText(q,decimals);
+        add(label,display.value+" "+(pressureUnit(q)==="mmHg"?"mmHg":display.unit),latest.date);
+      }
+      if(list.children.length)target.append(list);else target.textContent="No finalized, dated measurements with recorded units found.";
+      const p=document.createElement("p");p.className="med-note";p.textContent="Latest available measurements, not necessarily recent. Blood pressure components may be from different dates; review full results for paired readings.";target.append(p);
+    }
+    function conciseImmunizations(target,rows){
+      const groups=new Map();
+      for(const r of rows){const key=vaccineFamily(r);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);}
+      const list=document.createElement("ul");
+      for(const [key,records] of groups){
+        records.sort((a,b)=>(Date.parse(b.occurrenceDateTime)||0)-(Date.parse(a.occurrenceDateTime)||0));
+        const li=document.createElement("li");const r=records[0];
+        li.textContent=key+" · "+displayClinicalDate(r.occurrenceDateTime||r.occurrenceString)+" · "+readableLabel(r.status);list.append(li);
+      }
+      target.append(list);
+      const p=document.createElement("p");p.className="med-note";p.textContent="Latest recorded entry by vaccine type, not confirmation of vaccine eligibility or series completion.";target.append(p);
+    }
     function renderSummary() {
-      const preview = document.getElementById("summary-preview");
+      const preview=document.getElementById("summary-preview");
       const previousOpen=new Set([...preview.querySelectorAll("details[open][data-summary-type]")].map(d=>d.dataset.summaryType));
       preview.replaceChildren();
-      if (!summaryData.patient) return;
-      // Patient identity is already visible in the persistent banner.
-      // Keep all sections present, with independent disclosure controls.
-      const displayOrder=["AllergyIntolerance","Condition","MedicationRequest","Immunization","Encounter","Procedure","Observation"];
-      for (const type of displayOrder) {
-        const [,title]=[...summarySections,...optionalHistorySections].find(section=>section[0]===type);
-        const section=document.createElement("details");
-        section.className="summary-section";
-        section.dataset.summaryType=type;
-        section.open=type==="AllergyIntolerance"||previousOpen.has(type);
-        const heading=document.createElement("summary");
-        const rowsForCount=type==="Procedure"&&Array.isArray(summaryData[type])?visibleProcedures(summaryData[type]):summaryData[type];
-        heading.textContent=title+(Array.isArray(rowsForCount)?"":" · Unavailable / loading");
-        section.append(heading);
-        const list = document.createElement("div");
-        const rows = summaryData[type];
-        if (rows === null || !rows.length) {
-          const p = document.createElement("p");
-          p.textContent = rows === null ? "Information unavailable or still loading." : type==="AllergyIntolerance"?"No allergy records found. Status unconfirmed.":"No records found.";
-          list.append(p);
-        } else if (["Encounter","Procedure"].includes(type)) renderPastHistory(list,type,rows);
-        else renderGroupedRecords(list, type, rows);
-        section.append(list);
+      if(!summaryData.patient)return;
+      const selected=new Set(visitOptions().filter(x=>x.checked).map(x=>x.value));selected.add("AllergyIntolerance");
+      const displayOrder=["AllergyIntolerance","MedicationRequest","Review","Condition","Observation","Immunization","Encounter","Procedure"];
+      for(const type of displayOrder){
+        if(!selected.has(type))continue;
+        const titles={AllergyIntolerance:"Allergies",MedicationRequest:"Active prescriptions",Review:"My medication review notes",Condition:"Medical conditions",Observation:"Latest available measurements",Immunization:"Immunizations",Encounter:"Hospitalizations",Procedure:"Surgeries and procedures"};
+        const section=document.createElement("details");section.className="summary-section";section.dataset.summaryType=type;
+        section.open=["AllergyIntolerance","MedicationRequest","Review"].includes(type)||previousOpen.has(type);
+        const heading=document.createElement("summary");heading.textContent=titles[type];section.append(heading);
+        const list=document.createElement("div");section.append(list);
+        if(type==="Review"){
+          const notice=document.createElement("p");notice.className="med-note";notice.textContent="Patient-reported, not verified. Temporary preview only; these notes are not included in the FHIR download or fictional QR example.";list.append(notice);
+          if(!medicationConcerns.size&&!missingMedications.size){const p=document.createElement("p");p.textContent="No concerns or additions recorded.";list.append(p);}
+          for(const entry of medicationConcerns.values()){const p=document.createElement("p");p.textContent=entry.name+" — "+entry.reason+(entry.note?" · "+entry.note:"");list.append(p);}
+          appendMissingMedicationCards(list,false);
+        }else{
+          const rows=summaryData[type];
+          if(!Array.isArray(rows)||!rows.length){const p=document.createElement("p");p.textContent=!Array.isArray(rows)?"Information unavailable or still loading.":type==="AllergyIntolerance"?"No allergy records found. Status unconfirmed.":"No records found.";list.append(p);}
+          else if(type==="MedicationRequest"){
+            const active=rows.filter(r=>r.status==="active"&&["order","original-order","reflex-order","filler-order","instance-order"].includes(r.intent));
+            if(active.length){const ul=document.createElement("ul");for(const r of active){const li=document.createElement("li");li.textContent=displayMedicationName(r)+" · "+medicationDirections(r);ul.append(li);}list.append(ul);}
+            else list.textContent="No active prescriptions found.";
+            const p=document.createElement("p");p.className="med-note";p.textContent="Other prescriptions remain in Medications. Confirm actual use and doses with your care team.";list.append(p);
+          }else if(type==="Observation")conciseObservations(list,rows);
+          else if(type==="Immunization")conciseImmunizations(list,rows);
+          else if(["Encounter","Procedure"].includes(type))renderPastHistory(list,type,rows);
+          else renderGroupedRecords(list,type,rows);
+        }
         preview.append(section);
-      }
-      if(medicationConcerns.size||missingMedications.size){
-        const section=document.createElement("details");section.className="summary-section";section.open=true;
-        const h=document.createElement("summary");h.textContent="My medication review notes";section.append(h);
-        const notice=document.createElement("p");notice.className="med-note";notice.textContent="Patient-reported, not verified. Temporary preview only; these notes are not included in the FHIR download or fictional QR example.";section.append(notice);
-        for(const entry of medicationConcerns.values()){const p=document.createElement("p");p.textContent=entry.name+" — "+entry.reason+(entry.note?" · "+entry.note:"");section.append(p);}
-        appendMissingMedicationCards(section,false);preview.append(section);
       }
       const ready = summarySections.every(([type]) => Array.isArray(summaryData[type]));
       const missingHistory=optionalHistorySections.filter(([type])=>!Array.isArray(summaryData[type])).map(([,title])=>title);
