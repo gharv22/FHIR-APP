@@ -172,6 +172,30 @@
         <p id="allergies-status" role="status">Loading allergy records…</p>
         <p id="allergies-error" role="alert" class="error" hidden></p>
         <ul id="allergies-list" class="allergy-list" hidden></ul>
+        <details class="history-group" open>
+          <summary>Review my allergies</summary>
+          <p class="med-note">Fictional patient review only. Your answers do not change or clinically verify the original allergy record. Tell your care team about changes.</p>
+          <form id="allergy-review-form" class="med-review-form">
+            <label>Does the allergy information above reflect what you know?
+              <select id="allergy-review-choice" required>
+                <option value="">Choose an answer</option>
+                <option value="accurate">The listed information looks correct to me</option>
+                <option value="none">I have no known allergies</option>
+                <option value="changes">I have additions or corrections</option>
+                <option value="unsure">I am not sure</option>
+              </select>
+            </label>
+            <label>Additional information or corrections (optional)<textarea id="allergy-review-note" rows="2" maxlength="500"></textarea></label>
+            <button type="submit" class="summary-action">Save my review</button>
+          </form>
+          <form id="allergy-add-form" class="med-review-form">
+            <h3>Add an allergy or intolerance</h3>
+            <label>Medication, food or other substance<input id="allergy-add-name" required maxlength="120"></label>
+            <label>Reaction (if known)<input id="allergy-add-reaction" maxlength="200"></label>
+            <button type="submit" class="summary-action">Add to my review</button>
+          </form>
+          <div id="allergy-review-result" role="status"></div>
+        </details>
       </section>
       <section class="card" aria-labelledby="medications-heading" data-panel="medications" hidden>
         <h2 id="medications-heading">Medications</h2>
@@ -334,6 +358,8 @@
   </main>
   <script>
     var params = new URLSearchParams(location.search);
+    let patientAllergyReview=null;
+    const patientAllergyAdditions=new Map();
     const summaryData = { patient: null, Condition: null, AllergyIntolerance: null, MedicationRequest: null, Immunization: null, Observation: null, Encounter: null, Procedure: null };
     var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
 
@@ -1262,15 +1288,48 @@
     ];
 
     // Changes views without navigating away or restarting SMART authentication.
+    function appendPatientAllergyReview(target,editable=false){
+      if(!patientAllergyReview&&!patientAllergyAdditions.size)return;
+      const box=document.createElement("div");box.className="history-group";
+      const h=document.createElement("h4");h.textContent="Patient-reported allergy review";box.append(h);
+      const notice=document.createElement("p");notice.textContent="Not clinically verified. Temporary visit notes only; not included in the FHIR download or fictional sharing example.";box.append(notice);
+      if(patientAllergyReview){
+        const p=document.createElement("p");
+        const labels={accurate:"Patient reports listed information looks correct",none:"Patient reports no known allergies",changes:"Patient reports additions or corrections",unsure:"Patient is unsure"};
+        p.textContent=labels[patientAllergyReview.choice]+(patientAllergyReview.note?" — "+patientAllergyReview.note:"");box.append(p);
+        if(patientAllergyReview.choice==="none"&&(patientAllergyAdditions.size||(summaryData.AllergyIntolerance||[]).some(r=>!["refuted","entered-in-error"].includes(conceptCode(r.verificationStatus))))){
+          const warning=document.createElement("p");warning.textContent="Possible discrepancy with listed or added allergy records. Review with your care team; existing warnings remain visible.";box.append(warning);
+        }
+      }
+      for(const [key,x] of patientAllergyAdditions){
+        const p=document.createElement("p");p.textContent=x.name+" — "+(x.reaction||"Reaction not reported");box.append(p);
+        if(editable){const b=document.createElement("button");b.type="button";b.className="summary-action";b.textContent="Remove "+x.name;b.addEventListener("click",()=>{patientAllergyAdditions.delete(key);refreshAllergyReview();});box.append(b);}
+      }
+      if(editable&&patientAllergyReview){const b=document.createElement("button");b.type="button";b.className="summary-action";b.textContent="Clear my review answer";b.addEventListener("click",()=>{patientAllergyReview=null;document.getElementById("allergy-review-form").reset();refreshAllergyReview();});box.append(b);}
+      target.append(box);
+    }
+    function refreshAllergyReview(){
+      const target=document.getElementById("allergy-review-result");target.replaceChildren();appendPatientAllergyReview(target,true);
+      renderAllergyBanner(summaryData.AllergyIntolerance);
+      if(!document.getElementById("summary-view").hidden)renderSummary();
+    }
+    document.getElementById("allergy-review-form").addEventListener("submit",e=>{
+      e.preventDefault();const choice=document.getElementById("allergy-review-choice").value;if(!choice)return;
+      patientAllergyReview={choice,note:document.getElementById("allergy-review-note").value.trim()};refreshAllergyReview();
+    });
+    document.getElementById("allergy-add-form").addEventListener("submit",e=>{
+      e.preventDefault();const name=document.getElementById("allergy-add-name").value.trim();if(!name)return;
+      patientAllergyAdditions.set(crypto.randomUUID(),{name,reaction:document.getElementById("allergy-add-reaction").value.trim()});e.target.reset();refreshAllergyReview();
+    });
     function renderAllergyBanner(records) {
       const status=document.getElementById("banner-allergy-status");
       const list=document.getElementById("banner-allergy-list");
       list.replaceChildren();
-      const relevant=records.filter(r=>!["refuted","entered-in-error"].includes(conceptCode(r.verificationStatus)) && !["inactive","resolved"].includes(conceptCode(r.clinicalStatus)));
-      status.textContent = !records.length ? "No allergy records found. Status unconfirmed." :
+      const relevant=(records||[]).filter(r=>!["refuted","entered-in-error"].includes(conceptCode(r.verificationStatus)) && !["inactive","resolved"].includes(conceptCode(r.clinicalStatus)));
+      status.textContent = !Array.isArray(records) ? "Allergy information unavailable." : !records.length ? "No allergy records found. Please review your allergies." :
         !relevant.length ? "No active allergy records shown. Review history to confirm." :
         "Recorded allergy information (review details to confirm).";
-      list.hidden=!relevant.length;
+      list.hidden=!relevant.length&&!patientAllergyAdditions.size&&!patientAllergyReview;
       for(const r of relevant){
         const li=document.createElement("li");
         const reactions=(r.reaction||[]).flatMap(x=>(x.manifestation||[]).map(conceptLabel)).filter(Boolean);
@@ -1280,6 +1339,8 @@
           (verification==="confirmed"?"":" · "+(verification?readableLabel(verification):"Verification not recorded"));
         list.append(li);
       }
+      if(patientAllergyReview){const li=document.createElement("li");li.textContent=patientAllergyReview.choice==="none"?"Patient reports no known allergies (not clinically verified; does not override recorded allergies).":"Patient allergy review recorded (not clinically verified).";list.append(li);}
+      for(const x of patientAllergyAdditions.values()){const li=document.createElement("li");li.textContent="Patient-reported: "+x.name+(x.reaction?" — "+x.reaction:"");list.append(li);}
     }
 
     function switchView(view, focusId) {
@@ -1366,7 +1427,7 @@
           appendMissingMedicationCards(list,false);
         }else{
           const rows=summaryData[type];
-          if(!Array.isArray(rows)||!rows.length){const p=document.createElement("p");p.textContent=!Array.isArray(rows)?"Information unavailable or still loading.":type==="AllergyIntolerance"?"No allergy records found. Status unconfirmed.":"No records found.";list.append(p);}
+          if(!Array.isArray(rows)||!rows.length){const p=document.createElement("p");p.textContent=!Array.isArray(rows)?"Information unavailable or still loading.":type==="AllergyIntolerance"?"No allergy records found. Please review your allergies.":"No records found.";list.append(p);}
           else if(type==="MedicationRequest"){
             const active=rows.filter(r=>r.status==="active"&&["order","original-order","reflex-order","filler-order","instance-order"].includes(r.intent));
             if(active.length){const ul=document.createElement("ul");for(const r of active){const li=document.createElement("li");li.textContent=displayMedicationName(r)+" · "+medicationDirections(r);ul.append(li);}list.append(ul);}
@@ -1377,6 +1438,7 @@
           else if(["Encounter","Procedure"].includes(type))renderPastHistory(list,type,rows);
           else renderGroupedRecords(list,type,rows);
         }
+        if(type==="AllergyIntolerance"){appendPatientAllergyReview(list);const b=document.createElement("button");b.type="button";b.className="summary-action";b.textContent="Review or update my allergies";b.addEventListener("click",()=>switchView("history","allergies-heading"));list.append(b);}
         preview.append(section);
       }
       const ready = summarySections.every(([type]) => Array.isArray(summaryData[type]));
