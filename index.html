@@ -104,6 +104,10 @@
     .home-links span { display:block; font-size:.9rem; color:#424b42; margin-top:.25rem; }
     #visit-summary-options { display:grid; gap:.45rem; border:0; padding:.5rem 0; }
     #visit-summary-type { font:inherit; max-width:100%; padding:.4rem; margin:.5rem; }
+    .visit-result-date { color:#365344; font-size:.95rem; margin:.85rem 0 .35rem; }
+    .visit-result-list { margin:.25rem 0 .75rem; }
+    .visit-result-list > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.25rem .8rem; }
+    .visit-result-list dd { margin:0; font-weight:600; }
     .summary-section { border:1px solid #c6d1c1; border-radius:.65rem; padding:.8rem 1rem; margin:.75rem 0; }
     .summary-section > summary { color:#343c42; font-weight:650; cursor:pointer; padding:.25rem 0; }
     .summary-section > summary:focus-visible { outline:3px solid #365344; outline-offset:3px; }
@@ -155,6 +159,7 @@
         <button id="care-tab" data-view="care" aria-pressed="false" type="button">Care team</button>
         <button id="summary-tab" data-view="summary" aria-pressed="false" type="button">Health summary</button>
       </nav>
+      <p class="med-note">Educational prototype · Fictional data only. Your additions are temporary, not clinically verified, and not sent to your care team or saved after refresh.</p>
       <div id="dashboard-view">
       <section class="card" data-panel="home" aria-labelledby="home-heading">
         <h2 id="home-heading" tabindex="-1">My health overview</h2>
@@ -172,12 +177,36 @@
         <p id="allergies-status" role="status">Loading allergy records…</p>
         <p id="allergies-error" role="alert" class="error" hidden></p>
         <ul id="allergies-list" class="allergy-list" hidden></ul>
+        <details class="history-group" open>
+          <summary>Review my allergies</summary>
+          <p class="med-note">Review your allergies and tell your care team about changes.</p>
+          <form id="allergy-review-form" class="med-review-form">
+            <label>Does the allergy information above reflect what you know?
+              <select id="allergy-review-choice" required>
+                <option value="">Choose an answer</option>
+                <option value="accurate">The listed information looks correct to me</option>
+                <option value="none">I have no known allergies</option>
+                <option value="changes">I have additions or corrections</option>
+                <option value="unsure">I am not sure</option>
+              </select>
+            </label>
+            <label>Additional information or corrections (optional)<textarea id="allergy-review-note" rows="2" maxlength="500"></textarea></label>
+            <button type="submit" class="summary-action">Save my review</button>
+          </form>
+          <form id="allergy-add-form" class="med-review-form">
+            <h3>Add an allergy or intolerance</h3>
+            <label>Medication, food or other substance<input id="allergy-add-name" required maxlength="120"></label>
+            <label>Reaction (if known)<input id="allergy-add-reaction" maxlength="200"></label>
+            <button type="submit" class="summary-action">Add to my review</button>
+          </form>
+          <div id="allergy-review-result" role="status"></div>
+        </details>
       </section>
       <section class="card" aria-labelledby="medications-heading" data-panel="medications" hidden>
         <h2 id="medications-heading">Medications</h2>
-        <p class="med-note">Prescriptions in your record may not reflect everything you currently take. Confirm doses and directions with your care team before making medication changes.</p>
+        <p class="med-note">Confirm your medications and doses with your care team before making changes.</p>
         <p class="med-note">Medication name lookups use RxNorm from the National Library of Medicine. Optional lookups send the medication code only; use fictional records. <a href="https://medlineplus.gov/druginformation.html" target="_blank" rel="noopener noreferrer">Look up medicines, herbs and supplements on MedlinePlus</a>.</p>
-        <details class="history-group" id="med-review-panel"><summary>My medication concerns</summary><p class="med-note">Fictional, temporary review notes only. Nothing is sent to your care team or saved after refresh. Do not use for urgent concerns.</p><div id="med-review-list" role="status">No concerns recorded.</div>
+        <details class="history-group" id="med-review-panel"><summary>My medication concerns</summary><p class="med-note">Temporary visit notes. Not sent to your care team or saved after refresh. For urgent concerns, seek care.</p><div id="med-review-list" role="status">No concerns recorded.</div>
           <details class="record-source"><summary>Add a missing medication</summary>
             <form id="missing-med-form" class="med-review-form">
               <label>Medication or supplement name<input id="missing-med-name" required maxlength="120"></label>
@@ -221,42 +250,42 @@
         </dl>
         <h3 class="subheading" id="dashboard-trends-heading" hidden>Measurement trends</h3>
         <div id="dashboard-trends" class="history-groups"></div>
-        </div>
+        </div><div data-patient-notes="Vitals"></div><div data-patient-notes="Labs"></div>
       </section>
       <section class="card" aria-labelledby="conditions-heading" data-panel="history" hidden>
         <h2 id="conditions-heading">Medical conditions</h2>
         <p id="conditions-status" role="status">Loading conditions…</p>
-        <div id="conditions-list"></div>
+        <div id="conditions-list"></div><div data-patient-notes="Condition"></div>
       </section>
       <section class="card" aria-labelledby="immunizations-heading" data-panel="history" hidden>
         <h2 id="immunizations-heading">Immunizations</h2>
         <p id="immunizations-status" role="status">Loading immunizations…</p>
-        <div id="immunizations-list"></div>
+        <div id="immunizations-list"></div><div data-patient-notes="Immunization"></div>
       </section>
       <section class="card" aria-labelledby="hospitalizations-heading" data-panel="history" hidden>
         <h2 id="hospitalizations-heading">Hospitalizations</h2>
-        <p class="med-note">Inpatient encounters documented in the connected record. Emergency and routine outpatient visits are not counted as hospital admissions.</p>
+        <p class="med-note">Recorded hospital admissions.</p>
         <p id="hospitalizations-status" role="status">Loading hospitalizations…</p>
-        <div id="hospitalizations-list"></div>
+        <div id="hospitalizations-list"></div><div data-patient-notes="Encounter"></div>
       </section>
       <section class="card" aria-labelledby="procedures-heading" data-panel="history" hidden>
         <h2 id="procedures-heading">Surgeries and procedures</h2>
-        <p class="med-note">Recorded surgeries, tests and other procedures. Routine medication documentation is not shown here.</p>
+        <p class="med-note">Recorded surgeries, tests and procedures.</p>
         <p id="procedures-status" role="status">Loading procedures…</p>
-        <div id="procedures-list"></div>
+        <div id="procedures-list"></div><div data-patient-notes="Procedure"></div>
       </section>
       <section class="card" data-panel="care" aria-labelledby="care-heading" hidden>
         <h2 id="care-heading">My care team</h2>
-        <p class="med-note">People and organizations recorded in your connected health record. Roles and contact details may be incomplete or outdated.</p>
+        <p class="med-note">Your recorded healthcare contacts. Update missing or outdated details below.</p>
         <h3>Primary care contacts</h3>
         <div id="primary-contacts"></div>
         <h3>Other care team records</h3>
         <p id="care-status" role="status">Loading care team records…</p>
-        <div id="care-list" class="history-groups"></div>
+        <div id="care-list" class="history-groups"></div><div data-patient-notes="Care"></div>
       </section>
       <section class="card" data-panel="care" aria-labelledby="pharmacy-heading" hidden>
         <h2 id="pharmacy-heading">My preferred pharmacy</h2>
-        <p>Educational prototype: enter fictional information only. Your preference stays on this page until it is refreshed or closed. It is not sent to your healthcare record or included in the export.</p>
+        <p>Your pharmacy preference for this visit.</p>
         <form id="pharmacy-form">
           <p><label for="pharmacy-name">Pharmacy name</label><br><input id="pharmacy-name" maxlength="120" required></p>
           <p><label for="pharmacy-address">Location (optional)</label><br><input id="pharmacy-address" maxlength="180"></p>
@@ -275,32 +304,33 @@
       </div>
       <section id="summary-view" hidden class="card" aria-labelledby="summary-heading">
         <h2 id="summary-heading" tabindex="-1">My health summary</h2>
-        <p class="med-note">Educational prototype · Review the information before sharing. Prescription records do not confirm current medication use. Confirm doses and directions with your care team.</p>
+        <p class="med-note">Review before sharing. Confirm medications with your care team.</p>
         <p id="summary-status" role="status">Loading health information…</p>
-        <p class="med-note">A selected view of available records for visit preparation, not a complete medical history or a verified medication list. Review other records in Medical history, Medications and Results &amp; trends.</p>
+        <p class="med-note">A selected view, not your complete medical record.</p>
         <div class="history-group">
           <label for="visit-summary-type"><strong>Prepare for my visit</strong></label>
           <select id="visit-summary-type"><option value="primary">Primary care</option><option value="specialty">Specialty care</option><option value="pharmacy">Pharmacy</option><option value="custom">Custom</option></select>
-          <p class="med-note">Templates are starting points, not clinical recommendations. Identity and allergies stay visible. Choose the other sections you want to review.</p>
+          <p class="med-note">Choose what to include. Identity and allergies stay visible.</p>
           <fieldset id="visit-summary-options"><legend>Include in my preview</legend>
             <label><input type="checkbox" value="Condition" checked> Medical conditions</label>
             <label><input type="checkbox" value="MedicationRequest" checked> Active prescriptions</label>
             <label><input type="checkbox" value="Review" checked> Medication concerns and additions</label>
-            <label><input type="checkbox" value="Observation" checked> Latest measurements</label>
+            <label><input type="checkbox" value="Observation" checked> Latest vitals and laboratory results</label>
             <label><input type="checkbox" value="Encounter" checked> Hospitalizations</label>
             <label><input type="checkbox" value="Procedure" checked> Surgeries and procedures</label>
             <label><input type="checkbox" value="Immunization" checked> Immunizations</label>
+            <label><input type="checkbox" value="Care" checked> Care team and pharmacy</label>
           </fieldset>
-          <p class="med-note">Selections change the on-screen preview only, not the full FHIR download or fictional QR demonstration.</p>
+          <p class="med-note">Preview only. Your selections and notes are not included in downloads or demo links.</p>
         </div>
-        <div id="summary-preview"></div>
+        <div data-patient-notes="Questions"></div><div id="summary-preview"></div>
         <h3 class="subheading">Save your health summary</h3>
         <button class="summary-action" type="button" id="export-summary" disabled>Save full retrieved FHIR summary (JSON)</button>
         <p class="med-note">This local download includes all retrieved summary resources, including history and sensitive records not selected in the preview. Patient-entered notes are not included. Review before sharing. IPS-inspired FHIR R4 prototype, not a validated IPS.</p>
         <section class="share-panel" aria-labelledby="share-heading">
-          <h3 id="share-heading">Share a health summary · demonstration</h3>
-          <p>Practice sharing with a separate fictional patient. Your signed-in patient's record is never sent to the public demo server by this feature.</p>
-          <button type="button" class="summary-action" id="share-review">Review fictional sharing example</button>
+          <h3 id="share-heading">Share my health summary</h3>
+          <p>Try sharing with a SMART Health Link or QR code using fictional information only.</p>
+          <button type="button" class="summary-action" id="share-review">Preview demo health link</button>
           <div id="share-review-panel" hidden>
             <h4>Information to be shared</h4>
             <ul>
@@ -334,6 +364,64 @@
   </main>
   <script>
     var params = new URLSearchParams(location.search);
+    // Temporary patient contributions, separate from retrieved FHIR data.
+    const patientNotes=new Map();
+    const noteSpecs={
+      Condition:["Medical condition",["Condition or correction","Date (optional)","Notes (optional)"]],
+      Immunization:["Vaccination",["Vaccine or correction","Date (optional)","Notes (optional)"]],
+      Encounter:["Hospitalization",["Hospital or reason for admission","Date (optional)","Notes (optional)"]],
+      Procedure:["Procedure",["Surgery, procedure or correction","Date (optional)","Notes (optional)"]],
+      Vitals:["Measurement",["Measurement name","Value and unit","Date (optional)","Notes (optional)"]],
+      Labs:["Lab result",["Test name","Result and unit","Date (optional)","Notes (optional)"]],
+      Care:["Care team contact",["Provider or contact name","Role or specialty","Practice or organization","Phone or address (optional)","Corrections or notes (optional)"]],
+      Questions:["Question for my care team",["Question or concern"]]
+    };
+    function appendPatientNotes(target,key,editable=false){
+      const entries=patientNotes.get(key)||[];
+      if(!entries.length)return;
+      const box=document.createElement("div");box.className="history-group";
+      const h=document.createElement("h4");h.textContent=key==="Questions"?"My questions":"My additions and corrections";box.append(h);
+      for(const item of entries){
+        const p=document.createElement("p");p.textContent=item.values.filter(Boolean).join(" · ")+" — Patient-reported";box.append(p);
+        if(editable){
+          for(const action of ["Edit","Remove"]){
+            const b=document.createElement("button");b.type="button";b.className="summary-action";b.textContent=action;
+            b.addEventListener("click",()=>{
+              if(action==="Edit"){
+                const form=target.closest("[data-patient-notes]").querySelector("form");form.dataset.editId=item.id;[...form.querySelectorAll("input,textarea")].forEach((x,i)=>x.value=item.values[i]||"");form.closest("details").open=true;form.querySelector("input,textarea").focus();return;
+              }
+              patientNotes.set(key,(patientNotes.get(key)||[]).filter(x=>x.id!==item.id));refreshPatientNotes(key);
+            });box.append(b);
+          }
+        }
+      }
+      target.append(box);
+    }
+    function refreshPatientNotes(key){
+      const target=document.querySelector('[data-patient-notes="'+key+'"] .patient-note-list');
+      if(target){target.replaceChildren();appendPatientNotes(target,key,true);}
+      if(!document.getElementById("summary-view").hidden)renderSummary();
+    }
+    for(const host of document.querySelectorAll("[data-patient-notes]")){
+      const key=host.dataset.patientNotes,spec=noteSpecs[key];
+      const details=document.createElement("details");details.className="history-group";
+      const title=document.createElement("summary");title.textContent=key==="Questions"?"Questions for my care team":"Add or correct "+spec[0].toLowerCase();details.append(title);
+      const form=document.createElement("form");form.className="med-review-form";
+      spec[1].forEach((name,i)=>{
+        const label=document.createElement("label");label.textContent=name;
+        const input=document.createElement(name.toLowerCase().includes("notes")||key==="Questions"?"textarea":"input");input.maxLength=500;input.required=i===0;label.append(input);form.append(label);
+      });
+      const save=document.createElement("button");save.type="submit";save.className="summary-action";save.textContent="Save for this visit";form.append(save);
+      const cancel=document.createElement("button");cancel.type="button";cancel.className="summary-action";cancel.textContent="Clear form";cancel.addEventListener("click",()=>{form.reset();delete form.dataset.editId;});form.append(cancel);
+      form.addEventListener("submit",event=>{
+        event.preventDefault();const values=[...form.querySelectorAll("input,textarea")].map(x=>x.value.trim());if(!values[0])return;
+        const entries=patientNotes.get(key)||[];const id=form.dataset.editId||crypto.randomUUID();
+        patientNotes.set(key,[...entries.filter(x=>x.id!==id),{id,values}]);form.reset();delete form.dataset.editId;refreshPatientNotes(key);
+      });
+      details.append(form);const list=document.createElement("div");list.className="patient-note-list";details.append(list);host.append(details);
+    }
+        let patientAllergyReview=null;
+    const patientAllergyAdditions=new Map();
     const summaryData = { patient: null, Condition: null, AllergyIntolerance: null, MedicationRequest: null, Immunization: null, Observation: null, Encounter: null, Procedure: null };
     var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
 
@@ -1149,7 +1237,7 @@
         groups.get(key).push(r);
       }
       const order=["Current recorded conditions","Past medical conditions","Clinical findings","Care reminders","Social and personal history","Records requiring confirmation","Other recorded health concerns"];
-      const note=document.createElement("p");note.className="med-note";note.textContent="Grouped for easier review. Categories reflect available record information, not a new diagnosis or a judgment of clinical importance. Open a record to see its original details.";wrap.append(note);
+      const note=document.createElement("p");note.className="med-note";note.textContent="Expand each record for details.";wrap.append(note);
       for(const key of order){
         if(!groups.has(key))continue;
         const section=document.createElement("details");section.className="history-group";section.open=key==="Current recorded conditions";
@@ -1262,15 +1350,48 @@
     ];
 
     // Changes views without navigating away or restarting SMART authentication.
+    function appendPatientAllergyReview(target,editable=false){
+      if(!patientAllergyReview&&!patientAllergyAdditions.size)return;
+      const box=document.createElement("div");box.className="history-group";
+      const h=document.createElement("h4");h.textContent="Patient-reported allergy review";box.append(h);
+      const notice=document.createElement("p");notice.textContent="Patient-reported · Not clinically verified · Preview only.";box.append(notice);
+      if(patientAllergyReview){
+        const p=document.createElement("p");
+        const labels={accurate:"Patient reports listed information looks correct",none:"Patient reports no known allergies",changes:"Patient reports additions or corrections",unsure:"Patient is unsure"};
+        p.textContent=labels[patientAllergyReview.choice]+(patientAllergyReview.note?" — "+patientAllergyReview.note:"");box.append(p);
+        if(patientAllergyReview.choice==="none"&&(patientAllergyAdditions.size||(summaryData.AllergyIntolerance||[]).some(r=>!["refuted","entered-in-error"].includes(conceptCode(r.verificationStatus))))){
+          const warning=document.createElement("p");warning.textContent="Possible discrepancy with listed or added allergy records. Review with your care team; existing warnings remain visible.";box.append(warning);
+        }
+      }
+      for(const [key,x] of patientAllergyAdditions){
+        const p=document.createElement("p");p.textContent=x.name+" — "+(x.reaction||"Reaction not reported");box.append(p);
+        if(editable){const b=document.createElement("button");b.type="button";b.className="summary-action";b.textContent="Remove "+x.name;b.addEventListener("click",()=>{patientAllergyAdditions.delete(key);refreshAllergyReview();});box.append(b);}
+      }
+      if(editable&&patientAllergyReview){const b=document.createElement("button");b.type="button";b.className="summary-action";b.textContent="Clear my review answer";b.addEventListener("click",()=>{patientAllergyReview=null;document.getElementById("allergy-review-form").reset();refreshAllergyReview();});box.append(b);}
+      target.append(box);
+    }
+    function refreshAllergyReview(){
+      const target=document.getElementById("allergy-review-result");target.replaceChildren();appendPatientAllergyReview(target,true);
+      renderAllergyBanner(summaryData.AllergyIntolerance);
+      if(!document.getElementById("summary-view").hidden)renderSummary();
+    }
+    document.getElementById("allergy-review-form").addEventListener("submit",e=>{
+      e.preventDefault();const choice=document.getElementById("allergy-review-choice").value;if(!choice)return;
+      patientAllergyReview={choice,note:document.getElementById("allergy-review-note").value.trim()};refreshAllergyReview();
+    });
+    document.getElementById("allergy-add-form").addEventListener("submit",e=>{
+      e.preventDefault();const name=document.getElementById("allergy-add-name").value.trim();if(!name)return;
+      patientAllergyAdditions.set(crypto.randomUUID(),{name,reaction:document.getElementById("allergy-add-reaction").value.trim()});e.target.reset();refreshAllergyReview();
+    });
     function renderAllergyBanner(records) {
       const status=document.getElementById("banner-allergy-status");
       const list=document.getElementById("banner-allergy-list");
       list.replaceChildren();
-      const relevant=records.filter(r=>!["refuted","entered-in-error"].includes(conceptCode(r.verificationStatus)) && !["inactive","resolved"].includes(conceptCode(r.clinicalStatus)));
-      status.textContent = !records.length ? "No allergy records found. Status unconfirmed." :
+      const relevant=(records||[]).filter(r=>!["refuted","entered-in-error"].includes(conceptCode(r.verificationStatus)) && !["inactive","resolved"].includes(conceptCode(r.clinicalStatus)));
+      status.textContent = !Array.isArray(records) ? "Allergy information unavailable." : !records.length ? "No allergy records found. Please review your allergies." :
         !relevant.length ? "No active allergy records shown. Review history to confirm." :
         "Recorded allergy information (review details to confirm).";
-      list.hidden=!relevant.length;
+      list.hidden=!relevant.length&&!patientAllergyAdditions.size&&!patientAllergyReview;
       for(const r of relevant){
         const li=document.createElement("li");
         const reactions=(r.reaction||[]).flatMap(x=>(x.manifestation||[]).map(conceptLabel)).filter(Boolean);
@@ -1280,6 +1401,8 @@
           (verification==="confirmed"?"":" · "+(verification?readableLabel(verification):"Verification not recorded"));
         list.append(li);
       }
+      if(patientAllergyReview){const li=document.createElement("li");li.textContent=patientAllergyReview.choice==="none"?"Patient reports no known allergies (not clinically verified; does not override recorded allergies).":"Patient allergy review recorded (not clinically verified).";list.append(li);}
+      for(const x of patientAllergyAdditions.values()){const li=document.createElement("li");li.textContent="Patient-reported: "+x.name+(x.reaction?" — "+x.reaction:"");list.append(li);}
     }
 
     function switchView(view, focusId) {
@@ -1299,7 +1422,7 @@
     document.getElementById("banner-allergy-link").addEventListener("click",()=>switchView("history","allergies-heading"));
 
     // Shows exactly the sections available for local export; failed requests are not empty records.
-    const visitPresets={primary:["Condition","MedicationRequest","Review","Observation","Encounter","Procedure","Immunization"],specialty:["Condition","MedicationRequest","Review","Observation","Encounter","Procedure"],pharmacy:["Condition","MedicationRequest","Review","Observation"],custom:[]};
+    const visitPresets={primary:["Condition","MedicationRequest","Review","Observation","Encounter","Procedure","Immunization","Care"],specialty:["Condition","MedicationRequest","Review","Observation","Encounter","Procedure","Care"],pharmacy:["Condition","MedicationRequest","Review","Observation","Immunization","Care"],custom:[]};
     const visitOptions=()=>[...document.querySelectorAll("#visit-summary-options input")];
     document.getElementById("visit-summary-type").addEventListener("change",event=>{
       const preset=visitPresets[event.target.value]||[];
@@ -1312,9 +1435,9 @@
     });
     function conciseObservations(target,rows){
       // Compare only finalized, dated numeric measurements of the same known LOINC code.
-      const valid=rows.filter(r=>["final","amended","corrected"].includes(r.status)&&r.effectiveDateTime&&Number.isFinite(Date.parse(r.effectiveDateTime)));
-      const list=document.createElement("ul");
-      const add=(label,value,date)=>{const li=document.createElement("li");li.textContent=label+": "+value+(date?" · "+displayClinicalDate(date):"");list.append(li);};
+      const valid=rows.filter(r=>["final","amended","corrected"].includes(r.status)&&/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(r.effectiveDateTime||"")&&Number.isFinite(Date.parse(r.effectiveDateTime)));
+      const groups=new Map([["Vitals and measurements",new Map()],["Laboratory results",new Map()]]);
+      const add=(label,value,date)=>{const kind=["HDL cholesterol","LDL cholesterol"].includes(label)?"Laboratory results":"Vitals and measurements";const dates=groups.get(kind);const day=date.slice(0,10);if(!dates.has(day))dates.set(day,[]);dates.get(day).push({label,value});};
       for(const [code,label,decimals] of [["8302-2","Height",1],["29463-7","Weight",1],["39156-5","BMI",1],["2085-9","HDL cholesterol",0],["13457-7","LDL cholesterol",0],["8480-6","Systolic blood pressure",0],["8462-4","Diastolic blood pressure",0]]){
         // Include individual BP readings (including panel components), without pairing unrelated values.
         const candidates=[];
@@ -1330,8 +1453,19 @@
         const q=quantity({valueQuantity:latest.q});const display=quantityText(q,decimals);
         add(label,display.value+" "+(pressureUnit(q)==="mmHg"?"mmHg":display.unit),latest.date);
       }
-      if(list.children.length)target.append(list);else target.textContent="No finalized, dated measurements with recorded units found.";
-      const p=document.createElement("p");p.className="med-note";p.textContent="Latest available measurements, not necessarily recent. Blood pressure components may be from different dates; review full results for paired readings.";target.append(p);
+      for(const [kind,dates] of groups){
+        const card=document.createElement("section");card.className="history-group";
+        const h=document.createElement("h4");h.textContent=kind;card.append(h);
+        if(!dates.size){const p=document.createElement("p");p.textContent="No supported finalized, dated results with recorded units found.";card.append(p);}
+        for(const [day,entries] of [...dates].sort((a,b)=>b[0].localeCompare(a[0]))){
+          const heading=document.createElement("h5");heading.className="visit-result-date";heading.textContent=displayClinicalDate(day);card.append(heading);
+          const dl=document.createElement("dl");dl.className="record-fields visit-result-list";
+          for(const entry of entries){const row=document.createElement("div");const dt=document.createElement("dt");const dd=document.createElement("dd");dt.textContent=entry.label;dd.textContent=entry.value;row.append(dt,dd);dl.append(row);}
+          card.append(dl);
+        }
+        target.append(card);
+      }
+      const p=document.createElement("p");p.className="med-note";p.textContent="Check result dates. Separate blood pressure readings may not be paired.";target.append(p);
     }
     function conciseImmunizations(target,rows){
       const groups=new Map();
@@ -1343,7 +1477,7 @@
         li.textContent=key+" · "+displayClinicalDate(r.occurrenceDateTime||r.occurrenceString)+" · "+readableLabel(r.status);list.append(li);
       }
       target.append(list);
-      const p=document.createElement("p");p.className="med-note";p.textContent="Latest recorded entry by vaccine type, not confirmation of vaccine eligibility or series completion.";target.append(p);
+      const p=document.createElement("p");p.className="med-note";p.textContent="Latest record by vaccine type. Review your vaccination needs with your care team.";target.append(p);
     }
     function renderSummary() {
       const preview=document.getElementById("summary-preview");
@@ -1351,22 +1485,25 @@
       preview.replaceChildren();
       if(!summaryData.patient)return;
       const selected=new Set(visitOptions().filter(x=>x.checked).map(x=>x.value));selected.add("AllergyIntolerance");
-      const displayOrder=["AllergyIntolerance","MedicationRequest","Review","Condition","Observation","Immunization","Encounter","Procedure"];
+      const displayOrder=["AllergyIntolerance","MedicationRequest","Review","Condition","Observation","Immunization","Encounter","Procedure","Care"];
       for(const type of displayOrder){
         if(!selected.has(type))continue;
-        const titles={AllergyIntolerance:"Allergies",MedicationRequest:"Active prescriptions",Review:"My medication review notes",Condition:"Medical conditions",Observation:"Latest available measurements",Immunization:"Immunizations",Encounter:"Hospitalizations",Procedure:"Surgeries and procedures"};
+        const titles={AllergyIntolerance:"Allergies",MedicationRequest:"Active prescriptions",Review:"My medication review notes",Condition:"Medical conditions",Observation:"Latest vitals and laboratory results",Immunization:"Immunizations",Encounter:"Hospitalizations",Procedure:"Surgeries and procedures",Care:"Care team and pharmacy"};
         const section=document.createElement("details");section.className="summary-section";section.dataset.summaryType=type;
         section.open=["AllergyIntolerance","MedicationRequest","Review"].includes(type)||previousOpen.has(type);
         const heading=document.createElement("summary");heading.textContent=titles[type];section.append(heading);
         const list=document.createElement("div");section.append(list);
-        if(type==="Review"){
-          const notice=document.createElement("p");notice.className="med-note";notice.textContent="Patient-reported, not verified. Temporary preview only; these notes are not included in the FHIR download or fictional QR example.";list.append(notice);
+        if(type==="Care"){
+          for(const id of ["primary-contacts","care-list","pharmacy-saved"]){const source=document.getElementById(id);const p=document.createElement("p");p.textContent=source.innerText.trim()|| (id==="pharmacy-saved"?"No pharmacy preference recorded.":"No contacts available.");list.append(p);}
+          appendPatientNotes(list,"Care");
+        }else if(type==="Review"){
+          const notice=document.createElement("p");notice.className="med-note";notice.textContent="Patient-reported · Not verified · Preview only.";list.append(notice);
           if(!medicationConcerns.size&&!missingMedications.size){const p=document.createElement("p");p.textContent="No concerns or additions recorded.";list.append(p);}
           for(const entry of medicationConcerns.values()){const p=document.createElement("p");p.textContent=entry.name+" — "+entry.reason+(entry.note?" · "+entry.note:"");list.append(p);}
           appendMissingMedicationCards(list,false);
         }else{
           const rows=summaryData[type];
-          if(!Array.isArray(rows)||!rows.length){const p=document.createElement("p");p.textContent=!Array.isArray(rows)?"Information unavailable or still loading.":type==="AllergyIntolerance"?"No allergy records found. Status unconfirmed.":"No records found.";list.append(p);}
+          if(!Array.isArray(rows)||!rows.length){const p=document.createElement("p");p.textContent=!Array.isArray(rows)?"Information unavailable or still loading.":type==="AllergyIntolerance"?"No allergy records found. Please review your allergies.":"No records found.";list.append(p);}
           else if(type==="MedicationRequest"){
             const active=rows.filter(r=>r.status==="active"&&["order","original-order","reflex-order","filler-order","instance-order"].includes(r.intent));
             if(active.length){const ul=document.createElement("ul");for(const r of active){const li=document.createElement("li");li.textContent=displayMedicationName(r)+" · "+medicationDirections(r);ul.append(li);}list.append(ul);}
@@ -1377,8 +1514,12 @@
           else if(["Encounter","Procedure"].includes(type))renderPastHistory(list,type,rows);
           else renderGroupedRecords(list,type,rows);
         }
+        if(type==="Observation"){appendPatientNotes(list,"Vitals");appendPatientNotes(list,"Labs");}
+        else if(["Condition","Immunization","Encounter","Procedure"].includes(type))appendPatientNotes(list,type);
+        if(type==="AllergyIntolerance"){appendPatientAllergyReview(list);const b=document.createElement("button");b.type="button";b.className="summary-action";b.textContent="Review or update my allergies";b.addEventListener("click",()=>switchView("history","allergies-heading"));list.append(b);}
         preview.append(section);
       }
+      appendPatientNotes(preview,"Questions");
       const ready = summarySections.every(([type]) => Array.isArray(summaryData[type]));
       const missingHistory=optionalHistorySections.filter(([type])=>!Array.isArray(summaryData[type])).map(([,title])=>title);
       document.getElementById("summary-status").textContent = ready ? (missingHistory.length?"Summary ready for review. Optional history unavailable or loading: "+missingHistory.join(", ")+". These sections will be marked unavailable in the download.":"Summary ready for review.") : "Some core sections are unavailable or loading. Export is disabled until core requests succeed.";
@@ -1539,7 +1680,7 @@
     }
 
     // Wires explicit review, consent, link copying and local clearing controls.
-    document.getElementById("share-review").addEventListener("click",() => {const panel=document.getElementById("share-review-panel");panel.hidden=!panel.hidden;document.getElementById("share-review").textContent=panel.hidden?"Review fictional sharing example":"Hide fictional sharing example";if(!panel.hidden)panel.scrollIntoView({block:"nearest"});});
+    document.getElementById("share-review").addEventListener("click",() => {const panel=document.getElementById("share-review-panel");panel.hidden=!panel.hidden;document.getElementById("share-review").textContent=panel.hidden?"Preview demo health link":"Hide demo preview";if(!panel.hidden)panel.scrollIntoView({block:"nearest"});});
     document.getElementById("share-consent").addEventListener("change",event => {document.getElementById("share-create").disabled=!event.target.checked;});
     document.getElementById("share-create").addEventListener("click",createDemoHealthLink);
     document.getElementById("share-copy").addEventListener("click",async () => {
