@@ -192,13 +192,13 @@ The intended benefit is reducing repeated intake paperwork and transcription of 
 
 ## Testing and contributions
 
-Sandbox testing has included opening a synthetic patient record and viewing the fictional summary through a SMART Health Link. The deployed app has been demonstrated with a synthetic patient, including record navigation, laboratory trends and a fictional health summary opened in an independent viewer. Full regression testing remains pending.
+The deployed app has been demonstrated with a synthetic patient, including record navigation, laboratory trends and a fictional health summary opened in an independent viewer. Full regression testing remains pending.
 
 Feedback from patients, pharmacists, nurses, other clinicians and health informatics professionals is welcome, particularly around usability, clinical accuracy and barriers to accessing care. Please use fictional examples when reporting issues and never include patient information, credentials or access tokens in the repository.
 
 ## Acknowledgments and references
 
-My Health Record originated from the HL7 Break the Code starter application and has been expanded from a basic demographics display into a patient-facing record review and visit preparation tool. Clinical workflows and design are student-led, with AI-assisted development and synthetic-data testing.
+My Health Record originated from the HL7 Break the Code starter application and has been expanded from a basic demographics display into a patient-facing record review and visit preparation tool. I designed the clinical workflows and used AI-assisted development and synthetic-data testing.
 
 - [SMART App Launch](https://hl7.org/fhir/smart-app-launch/)
 - [FHIR R4](https://hl7.org/fhir/R4/)
@@ -210,11 +210,26 @@ My Health Record originated from the HL7 Break the Code starter application and 
 
 The app originated as an HL7 educational project. The following index preserves the assessment documentation for that milestone while the main README describes the ongoing application.
 
-| Requirement | Supporting documentation |
-| --- | --- |
-| Requirement 1: Working app and clear purpose | [Why My Health Record?](#why-my-health-record) and [What you can do today](#what-you-can-do-today) describe the intended users, purpose and features added to the original demographics-only starter. |
-| Requirement 2: FHIR data retrieval and use | [FHIR data retrieval](#fhir-data-retrieval) describes resources, requests, authorized patient context and processing. |
-| Requirement 3: SMART workflow and settings | [SMART authorization](#smart-authorization) documents the launch type, issuer, public client ID, scopes, redirect URI and authorization sequence. |
-| Requirement 4: Accurate and understandable information | [Clinical accuracy and patient-centered design](#clinical-accuracy-and-patient-centered-design) explains display and missing-data handling. |
-| Requirement 5: Responsible development | [Privacy, security and limitations](#privacy-security-and-limitations) and [Testing and contributions](#testing-and-contributions) address synthetic data, credentials, constraints and testing coverage. |
-| Requirement 6: Kill the Clipboard feature | [Visit preparation and portable summaries](#visit-preparation-and-portable-summaries) explains local export, the separate fictional sharing demo and future work. |
+### Requirement 1: Working app and clear purpose
+
+[Why My Health Record?](#why-my-health-record) and [What you can do today](#what-you-can-do-today) describe the intended users, purpose and features added to the original demographics-only starter.
+
+### Requirement 2: FHIR data retrieval and use
+
+[FHIR data retrieval](#fhir-data-retrieval) describes resources, requests, authorized patient context and processing.
+
+### Requirement 3: SMART workflow and settings
+
+[SMART authorization](#smart-authorization) documents the launch type, issuer, public client ID, scopes, redirect URI and authorization sequence.
+
+### Requirement 4: Accurate and understandable information
+
+[Clinical accuracy and patient-centered design](#clinical-accuracy-and-patient-centered-design) explains display and missing-data handling.
+
+### Requirement 5: Responsible development
+
+[Privacy, security and limitations](#privacy-security-and-limitations) and [Testing and contributions](#testing-and-contributions) address synthetic data, credentials, constraints and testing coverage.
+
+### Requirement 6: Kill the Clipboard feature
+
+[Visit preparation and portable summaries](#visit-preparation-and-portable-summaries) explains local export, the separate fictional sharing demo and future work.
