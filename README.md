@@ -1,10 +1,43 @@
 # My Health Record
 
-Patient-facing SMART on FHIR R4 educational prototype | HL7 Break the Code
+**A patient-centered health record and care coordination prototype built with SMART on FHIR R4.**
 
-**Purpose:** Help patients access, understand, supplement and share health information, particularly when care is fragmented or access is limited in rural and medically underserved communities. Synthetic data only; not for clinical use.
+[Open the app (synthetic data)](https://gharv22.github.io/FHIR-APP/) · [Development roadmap](ROADMAP.md) · [Launch instructions](#getting-started)
 
-## Launch instructions — start here
+## Why My Health Record?
+
+When care is spread across hospitals, primary care offices, specialists and pharmacies, patients may be asked to recall information that already exists in their health records. These challenges can be especially significant in rural and medically underserved communities, where travel, connectivity and access to specialty care can complicate follow-up.
+
+My Health Record explores how interoperable health information can support patient understanding, medication reconciliation and continuity of care. My clinical background as a registered nurse and pharmacy student has shaped the design, with an emphasis on what patients need before, during and between healthcare visits.
+
+## What you can do today
+
+| Feature | What it supports |
+| --- | --- |
+| Health overview | Review demographics and prominent allergy information. |
+| Medical history | Explore recorded conditions, procedures, encounters and immunizations. |
+| Medications | Review prescription history, distinguish active orders from historical orders, and flag questions or discrepancies. |
+| Results and trends | View supported vitals and laboratory results with dates, units and comparable trends. |
+| Care team | Review available provider references and enter a temporary pharmacy preference. |
+| Visit preparation | Customize an on-screen summary and add temporary patient-reported questions or corrections. |
+| Portable health summary | Download retrieved FHIR information locally and explore a separate fictional SMART Health Link and QR sharing workflow. |
+
+**Current status:** Educational prototype using synthetic data only. The app is read-only, does not persist patient-entered changes and has not been validated for clinical use.
+
+## Where the app is headed
+
+The long-term goal is to support patients across fragmented healthcare systems, with rural health and health equity as core priorities.
+
+- **Medication reconciliation:** Help patients and clinicians review discrepancies across prescriptions and patient-reported medications, while preserving source records.
+- **Patient-contributed records:** Explore document upload and extraction of information from outside records, with clear provenance and review before verification.
+- **Care coordination:** Expand visit preparation, care team information and follow-up tools.
+- **Community resource navigation:** Explore connections to local healthcare services, transportation, medication assistance and other practical resources.
+- **Accessibility:** Investigate mobile-friendly, low-bandwidth, printable and multilingual options.
+- **Secure information sharing:** Explore patient-controlled selection, validated International Patient Summary (IPS) documents and appropriate privacy and security controls.
+
+These are planned development areas. See the [roadmap](ROADMAP.md) for the implementation status, priorities and safety considerations.
+
+## Getting started
 
 1. Open [My Health Record — patient standalone launch](https://gharv22.github.io/FHIR-APP/launch.html) in a modern browser with JavaScript enabled.
 2. The page starts SMART authorization against the SMART Health IT R4 simulator. The launch mode is patient standalone (option 3). No separate EHR launch is required.
@@ -12,23 +45,24 @@ Patient-facing SMART on FHIR R4 educational prototype | HL7 Break the Code
 4. The browser returns to [index.html](https://gharv22.github.io/FHIR-APP/index.html). Successful launch displays the selected patient's identity, allergy banner and navigation. Open Medical history, Medications, Results & trends, Care team or Health summary.
 5. For the visit preview, open Health summary, choose an appointment type and adjust the selected categories. To try QR sharing, open the demo sharing preview, review the fictional data, check the consent box and create a demo health link. Open the generated link or scan the QR with a phone.
 
-The launcher supplies the public settings automatically; no secret or manual configuration is needed for this path. Public client ID: `my_web_app`; return URL: `https://gharv22.github.io/FHIR-APP/index.html`. The configured issuer and full scope list are in Requirement 3 and [launch.html](launch.html).
+The launcher supplies the public settings automatically; no secret or manual configuration is needed for this path. Public client ID: `my_web_app`; return URL: `https://gharv22.github.io/FHIR-APP/index.html`. The configured issuer and full scope list are in [SMART authorization](#smart-authorization) and [launch.html](launch.html).
 
 If authorization fails, sign out if available and restart at the launch URL in a fresh browser session. If a sandbox outage occurs, record server, time and error without capturing tokens or credentials. GitHub Pages deployment may lag after a merge.
 
 [Source repository](https://github.com/gharv22/FHIR-APP) · [Hosting health check](https://gharv22.github.io/FHIR-APP/health.html)
 
-**Testing status:** Earlier iterations were tested with synthetic sandbox data, and a fictional QR summary was successfully opened on a phone. End-to-end launch and regression testing of this final revision remain pending; these instructions must be tested before submission.
+## Architecture
 
-## Requirement 1: Working app and clear purpose
+The app is a static browser application built with HTML, CSS and JavaScript and hosted on GitHub Pages. It uses the SMART Health IT R4 sandbox and the fhir-client library to authorize access and retrieve patient information.
 
-Patients often have to navigate separate records and repeatedly recall medications, conditions and other health information. My Health Record organizes available data into a patient-friendly view, supports temporary additions and corrections, and helps prepare for appointments. Its purpose is broader than rural care, but rural and underserved access barriers motivate the design.
+| File | Role |
+| --- | --- |
+| [launch.html](launch.html) | Initiates standalone patient authorization. |
+| [index.html](index.html) | Completes authorization, retrieves resources, renders the record and supports visit preparation and demo sharing. |
+| [health.html](health.html) | Hosting health check. |
+| [ROADMAP.md](ROADMAP.md) | Future development and clinical safety considerations. |
 
-The starter application displayed basic demographics. Additions include allergy visibility and review, active versus historical prescriptions, medication name lookup and reconciliation notes, clinical history grouping, vital and lab trends, immunization history, care contacts and preferred pharmacy, customizable visit preview, local FHIR document export and fictional SMART Health Link/QR sharing.
-
-The application is static HTML, CSS and JavaScript hosted on GitHub Pages. Clinical workflow and usability decisions were directed by the student, with AI-assisted programming. The student is responsible for understanding, testing and explaining the implementation.
-
-## Requirement 2: FHIR data retrieval and use
+### FHIR data retrieval
 
 The application connects to the SMART Health IT R4 simulated FHIR server using the authorized fhir-client SDK client. In [index.html](index.html), `loadRecord(client)` calls `client.patient.read()` to retrieve the patient in the authorized context. It then starts independent resource requests. Patient-specific searches use `client.patient.id` rather than a manually selected arbitrary ID.
 
@@ -60,11 +94,11 @@ Patient context relates these resources to the same authorized patient. CareTeam
 
 Relevant code: `loadRecord`, `loadAllergies`, `loadMedications`, `loadObservations`, `loadExtra`, `loadPastHistory`, `loadCareTeam`, `renderGroupedRecords`, `renderSummary`.
 
-## Requirement 3: SMART workflow and settings
+### SMART authorization
 
 The app uses [fhir-client 3.0.1](https://github.com/smart-on-fhir/client-js), loaded from jsDelivr in both HTML pages. There is no custom backend.
 
-| Mandatory component | Actual configuration and explanation |
+| Component | How the app uses it |
 | --- | --- |
 | Launch type | Patient standalone. The browser opens launch.html directly; sandbox option 3 requests patient standalone login/context. The authorization response supplies the authorized patient context. |
 | FHIR server base URL (iss) | launch.html constructs sandboxIss from `https://launch.smarthealthit.org/v/r4/sim/` + URL-safe Base64 encoding of the launchOptions JSON + `/fhir`. This identifies the FHIR server, not the authorization endpoint. The SDK discovers the server's SMART authorization configuration (including authorization and token endpoints). |
@@ -121,7 +155,7 @@ sequenceDiagram
 
 The authorization code is an intermediate credential, not the access token. The SDK handles protocol mechanics and supplies the bearer token for authorized requests; application code uses the authorized client rather than manually constructing token-bearing URLs.
 
-## Requirement 4: Accurate and understandable information
+## Clinical accuracy and patient-centered design
 
 - Allergies remain prominent. Missing records do not establish no known allergies. Patient-reported allergy updates are separately labeled, and a report of no known allergies does not erase existing warnings.
 - Active prescription orders are separated from historical prescriptions. Incomplete dose units are not guessed; the app retains source details and reminds patients to confirm medications.
@@ -132,17 +166,17 @@ The authorization code is an intermediate credential, not the access token. The 
 - Appointment presets (primary care, specialty, pharmacy and custom) select optional preview categories; identity and allergies remain visible. They are convenience defaults, not clinical recommendations.
 - Temporary patient-entered additions and corrections, care contacts, pharmacy preferences and questions are separate from retrieved FHIR resources. They do not clinically verify or overwrite records. The preview is not a complete medical history and does not change the full FHIR export.
 
-## Requirement 5: Responsible development
+## Privacy, security and limitations
 
 **Synthetic data:** The app is an educational prototype intended only for fictional sandbox patients. The public QR demonstration uses a separate fixed fictional dataset.
 
-**Secret protection:** The source code contains a public client ID, not a confidential secret. The SDK handles authorization and session state in the browser; sign-out clears sessionStorage. Access tokens, authorization codes, credentials and demo management tokens must not be copied into repository files, screenshots, URLs shared with reviewers or recordings. The demo encryption key is generated at runtime, not embedded in source. A generated SMART Health Link contains access information and must be treated as sensitive even when its contents are fictional. Do not record or expose real credentials. A complete security audit has not been performed.
+**Secret protection:** The source code contains a public client ID, not a confidential secret. The SDK handles authorization and session state in the browser; sign-out clears sessionStorage. Access tokens, authorization codes, credentials and demo management tokens must not be copied into repository files, screenshots, shared URLs or recordings. The demo encryption key is generated at runtime, not embedded in source. A generated SMART Health Link contains access information and must be treated as sensitive even when its contents are fictional. Do not record or expose real credentials. A complete security audit has not been performed.
 
 **Limitations:** The application does not write to the EHR, persist patient-entered data, reconcile duplicates across sources, or provide clinically validated decision support. Provider details and granted scopes may be incomplete or unavailable. Supported measurement types are limited. The local document is IPS-inspired, not formally validated. Preview selections and patient-entered notes are not included in exports. External services and sandbox availability affect operation. Production security, consent, access controls, retention, audit, sharing expiry/revocation and compliance need further design and validation before real-world use. See [ROADMAP.md](ROADMAP.md).
 
-## Requirement 6: Kill the Clipboard feature
+## Visit preparation and portable summaries
 
-This requirement applies because the app is patient-facing and includes a portable summary and SMART Health Link/QR demonstration.
+The Health summary page separates visit preparation, local downloads and a fictional sharing demo. Each uses different information.
 
 **Prepare for my visit:** Patients can review available data in a selected summary and add temporary notes rather than relying entirely on memory. The full local FHIR JSON download is generated from retrieved authorized resources; it is separate from the selected preview and may contain unselected or sensitive history. It is not uploaded by this feature.
 
@@ -156,12 +190,46 @@ This requirement applies because the app is patient-facing and includes a portab
 
 The intended benefit is reducing repeated intake paperwork and transcription of information already available electronically. The current demonstration does **not** upload the signed-in patient's record, customized preview or patient-entered notes. The recipient sees the fixed fictional summary. Anyone with the generated link may access it; expiration and revocation are not verified, and clearing the screen does not revoke a link. Never use the public demo service for real patient data. Secure selective sharing and reconciliation are future work.
 
+## Testing and contributions
+
+The deployed app has been demonstrated with a synthetic patient, including record navigation, laboratory trends and a fictional health summary opened in an independent viewer. Full regression testing remains pending.
+
+Feedback from patients, pharmacists, nurses, other clinicians and health informatics professionals is welcome, particularly around usability, clinical accuracy and barriers to accessing care. Please use fictional examples when reporting issues and never include patient information, credentials or access tokens in the repository.
+
 ## Acknowledgments and references
 
-Based on the HL7 Break the Code starter application and SMART Health IT sandbox. AI-assisted development, with student-led clinical design and testing.
+My Health Record originated from the HL7 Break the Code starter application and has been expanded from a basic demographics display into a patient-facing record review and visit preparation tool. I designed the clinical workflows and used AI-assisted development and synthetic-data testing.
 
 - [SMART App Launch](https://hl7.org/fhir/smart-app-launch/)
 - [FHIR R4](https://hl7.org/fhir/R4/)
 - [SMART Health Links](https://hl7.org/fhir/uv/smart-health-cards-and-links/)
 - [SMART Health IT](https://smarthealthit.org/)
 - [Future development roadmap](ROADMAP.md)
+
+## HL7 Break the Code documentation index
+
+The app originated as an HL7 educational project. The following index preserves the assessment documentation for that milestone while the main README describes the ongoing application.
+
+### Requirement 1: Working app and clear purpose
+
+[Why My Health Record?](#why-my-health-record) and [What you can do today](#what-you-can-do-today) describe the intended users, purpose and features added to the original demographics-only starter.
+
+### Requirement 2: FHIR data retrieval and use
+
+[FHIR data retrieval](#fhir-data-retrieval) describes resources, requests, authorized patient context and processing.
+
+### Requirement 3: SMART workflow and settings
+
+[SMART authorization](#smart-authorization) documents the launch type, issuer, public client ID, scopes, redirect URI and authorization sequence.
+
+### Requirement 4: Accurate and understandable information
+
+[Clinical accuracy and patient-centered design](#clinical-accuracy-and-patient-centered-design) explains display and missing-data handling.
+
+### Requirement 5: Responsible development
+
+[Privacy, security and limitations](#privacy-security-and-limitations) and [Testing and contributions](#testing-and-contributions) address synthetic data, credentials, constraints and testing coverage.
+
+### Requirement 6: Kill the Clipboard feature
+
+[Visit preparation and portable summaries](#visit-preparation-and-portable-summaries) explains local export, the separate fictional sharing demo and future work.
