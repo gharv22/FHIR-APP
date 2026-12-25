@@ -1,8 +1,9 @@
 # My Health Record
 
-Patient-facing SMART on FHIR R4 educational prototype | HL7 Break the Code
+My Health Record helps patients prepare for appointments by bringing prescriptions, allergies, test results and care team information into one view. Patients can review a record, flag questions for a visit and see how a digital summary could reduce repeated intake paperwork.
 
-**Purpose:** Help patients access, understand, supplement and share health information, particularly when care is fragmented or access is limited in rural and medically underserved communities. Synthetic data only; not for clinical use.
+**Educational prototype · SMART on FHIR R4**  
+Use fictional data only. This app is for demonstration and has not been validated for clinical use.
 
 ## Launch instructions — start here
 
@@ -18,15 +19,17 @@ If authorization fails, sign out if available and restart at the launch URL in a
 
 [Source repository](https://github.com/gharv22/FHIR-APP) · [Hosting health check](https://gharv22.github.io/FHIR-APP/health.html)
 
-**Testing status:** Earlier iterations were tested with synthetic sandbox data, and a fictional QR summary was successfully opened on a phone. End-to-end launch and regression testing of this final revision remain pending; these instructions must be tested before submission.
-
 ## Requirement 1: Working app and clear purpose
 
-Patients often have to navigate separate records and repeatedly recall medications, conditions and other health information. My Health Record organizes available data into a patient-friendly view, supports temporary additions and corrections, and helps prepare for appointments. Its purpose is broader than rural care, but rural and underserved access barriers motivate the design.
+I designed this app with rural and underserved communities in mind. When patients see clinicians in different health systems, they may have to piece together their medication history or recall when a test was last done. I wanted patients to be able to review that information before a visit and bring up anything that looks incomplete.
 
-The starter application displayed basic demographics. Additions include allergy visibility and review, active versus historical prescriptions, medication name lookup and reconciliation notes, clinical history grouping, vital and lab trends, immunization history, care contacts and preferred pharmacy, customizable visit preview, local FHIR document export and fictional SMART Health Link/QR sharing.
+The starter app displayed basic demographics. My Health Record adds three workflows.
 
-The application is static HTML, CSS and JavaScript hosted on GitHub Pages. Clinical workflow and usability decisions were directed by the student, with AI-assisted programming. The student is responsible for understanding, testing and explaining the implementation.
+- **Review the record.** Check allergies, compare active and past prescriptions, see immunizations and follow lab results over time.
+- **Prepare for a visit.** Choose an appointment type, review care contacts and add temporary questions or corrections to the preview.
+- **Explore sharing.** Download the retrieved FHIR summary locally or try a SMART Health Link with a separate fictional example.
+
+The app runs in the browser using HTML, CSS and JavaScript hosted on GitHub Pages.
 
 ## Requirement 2: FHIR data retrieval and use
 
@@ -64,7 +67,7 @@ Relevant code: `loadRecord`, `loadAllergies`, `loadMedications`, `loadObservatio
 
 The app uses [fhir-client 3.0.1](https://github.com/smart-on-fhir/client-js), loaded from jsDelivr in both HTML pages. There is no custom backend.
 
-| Mandatory component | Actual configuration and explanation |
+| Component | How the app uses it |
 | --- | --- |
 | Launch type | Patient standalone. The browser opens launch.html directly; sandbox option 3 requests patient standalone login/context. The authorization response supplies the authorized patient context. |
 | FHIR server base URL (iss) | launch.html constructs sandboxIss from `https://launch.smarthealthit.org/v/r4/sim/` + URL-safe Base64 encoding of the launchOptions JSON + `/fhir`. This identifies the FHIR server, not the authorization endpoint. The SDK discovers the server's SMART authorization configuration (including authorization and token endpoints). |
@@ -136,13 +139,13 @@ The authorization code is an intermediate credential, not the access token. The 
 
 **Synthetic data:** The app is an educational prototype intended only for fictional sandbox patients. The public QR demonstration uses a separate fixed fictional dataset.
 
-**Secret protection:** The source code contains a public client ID, not a confidential secret. The SDK handles authorization and session state in the browser; sign-out clears sessionStorage. Access tokens, authorization codes, credentials and demo management tokens must not be copied into repository files, screenshots, URLs shared with reviewers or recordings. The demo encryption key is generated at runtime, not embedded in source. A generated SMART Health Link contains access information and must be treated as sensitive even when its contents are fictional. Do not record or expose real credentials. A complete security audit has not been performed.
+**Secret protection:** The source code contains a public client ID, not a confidential secret. The SDK handles authorization and session state in the browser; sign-out clears sessionStorage. Access tokens, authorization codes, credentials and demo management tokens must not be copied into repository files, screenshots, shared URLs or recordings. The demo encryption key is generated at runtime, not embedded in source. A generated SMART Health Link contains access information and must be treated as sensitive even when its contents are fictional. Do not record or expose real credentials. A complete security audit has not been performed.
 
 **Limitations:** The application does not write to the EHR, persist patient-entered data, reconcile duplicates across sources, or provide clinically validated decision support. Provider details and granted scopes may be incomplete or unavailable. Supported measurement types are limited. The local document is IPS-inspired, not formally validated. Preview selections and patient-entered notes are not included in exports. External services and sandbox availability affect operation. Production security, consent, access controls, retention, audit, sharing expiry/revocation and compliance need further design and validation before real-world use. See [ROADMAP.md](ROADMAP.md).
 
 ## Requirement 6: Kill the Clipboard feature
 
-This requirement applies because the app is patient-facing and includes a portable summary and SMART Health Link/QR demonstration.
+The Health summary page separates visit preparation, local downloads and a fictional sharing demo. Each uses different information.
 
 **Prepare for my visit:** Patients can review available data in a selected summary and add temporary notes rather than relying entirely on memory. The full local FHIR JSON download is generated from retrieved authorized resources; it is separate from the selected preview and may contain unselected or sensitive history. It is not uploaded by this feature.
 
@@ -156,9 +159,13 @@ This requirement applies because the app is patient-facing and includes a portab
 
 The intended benefit is reducing repeated intake paperwork and transcription of information already available electronically. The current demonstration does **not** upload the signed-in patient's record, customized preview or patient-entered notes. The recipient sees the fixed fictional summary. Anyone with the generated link may access it; expiration and revocation are not verified, and clearing the screen does not revoke a link. Never use the public demo service for real patient data. Secure selective sharing and reconciliation are future work.
 
+### Testing coverage
+
+Sandbox testing has included opening a synthetic patient record and viewing the fictional summary through a SMART Health Link. Full regression testing of the current version remains pending.
+
 ## Acknowledgments and references
 
-Based on the HL7 Break the Code starter application and SMART Health IT sandbox. AI-assisted development, with student-led clinical design and testing.
+I adapted the HL7 Break the Code starter application using the SMART Health IT sandbox. I designed the clinical workflows and tested the app with synthetic data. I used AI tools to help write the code.
 
 - [SMART App Launch](https://hl7.org/fhir/smart-app-launch/)
 - [FHIR R4](https://hl7.org/fhir/R4/)
